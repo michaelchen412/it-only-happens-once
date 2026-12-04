@@ -243,19 +243,38 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                   the top of the scrolling list, "3 of 41" scrolled away the
                   moment Enter walked past the first screen of results. */
               }
-              {
-                /* WHOLE PIECE / ONE CHAPTER. Here, with the outline, because
-                  it is a choice about how much of the outline's piece you are
-                  looking at — and it only exists once the piece has chapters
-                  (two or more top-level headings), so it must never be chrome
-                  on an essay. */
-              }
-              <div class="lf-view" role="group" aria-label="How much of the piece to show" data-lf-view hidden>
-                <button type="button" data-view="whole" aria-pressed="true">Whole piece</button>
-                <button type="button" data-view="chapter" aria-pressed="false">One chapter</button>
-              </div>
               <div class="lf-rail-tools">
                 <span class="lf-tools-outline">Outline</span>
+                {
+                  /* WHOLE PIECE / ONE CHAPTER — two icons beside the word
+                    "Outline", because it is a choice about how much of the
+                    outline's piece is in front of you. ⚠ SMALL ON PURPOSE:
+                    Michael, on the first build's full-width segmented bar,
+                    *"it doesn't need to take up so much real estate"* — it is
+                    set once per piece and then left alone, so it should be
+                    findable, not prominent. Shown only when the piece has two
+                    or more top-level headings: never chrome on an essay. */
+                }
+                <div class="lf-view" role="group" aria-label="How much of the piece to show" data-lf-view hidden>
+                  <button
+                    type="button"
+                    data-view="whole"
+                    aria-pressed="true"
+                    aria-label="Whole piece"
+                    title="Whole piece"
+                  >
+                    <Icon name="ph:scroll" />
+                  </button>
+                  <button
+                    type="button"
+                    data-view="chapter"
+                    aria-pressed="false"
+                    aria-label="One chapter at a time"
+                    title="One chapter at a time"
+                  >
+                    <Icon name="ph:book-open" />
+                  </button>
+                </div>
                 <span class="lf-tools-find" data-lf-hits-count></span>
                 <button type="button" class="lf-all" data-lf-all hidden>Expand all</button>
               </div>
@@ -472,27 +491,32 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     display: none;
   }
   .lf-view {
-    display: flex;
-    margin-top: 0.6rem;
-    border: 1px solid var(--color-base-300);
+    display: inline-flex;
+    gap: 1px;
+    padding: 1px;
     border-radius: var(--radius-field);
-    overflow: hidden;
-    font-size: 0.74rem;
+    background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
   }
-  .lf-view[hidden] {
+  .lf-view[hidden],
+  .lf-rail[data-mode='find'] .lf-view {
     display: none;
   }
   .lf-view button {
-    flex: 1;
-    padding: 0.28rem 0.4rem;
-    color: var(--text-faint);
+    display: grid;
+    place-items: center;
+    width: 1.45rem;
+    height: 1.3rem;
+    border-radius: calc(var(--radius-field) - 1px);
+    font-size: 0.85rem;
+    color: var(--text-whisper);
   }
-  .lf-view button + button {
-    border-left: 1px solid var(--color-base-300);
+  .lf-view button:hover {
+    color: var(--color-base-content);
   }
   .lf-view button[aria-pressed='true'] {
-    background: color-mix(in oklab, var(--color-primary) 14%, transparent);
+    background: var(--color-base-100);
     color: var(--color-base-content);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
   }
   .lf-turn {
     display: flex;
@@ -538,13 +562,17 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   }
   .lf-rail-tools {
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
     margin-top: 0.9rem;
     font-size: 0.68rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--text-whisper);
+  }
+  .lf-all,
+  .lf-tools-find {
+    margin-left: auto;
   }
   .lf-all {
     letter-spacing: 0;
@@ -1060,7 +1088,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       });
       const into = scroller.scrollTop - topIn(editor.view.nodeDOM(kStart));
       view = 'chapter';
-      d.dataset.view = view;
+      d.dataset.lfShowing = view;
       load(k);
       scroller.scrollTop = topIn(editor.view.nodeDOM(0)) + into;
       remember();
@@ -1071,7 +1099,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       const start = parts.slice(0, active).reduce((sum, p) => sum + p.doc.content.size, 0);
       const whole = join(parts);
       view = 'whole';
-      d.dataset.view = view;
+      d.dataset.lfShowing = view;
       parts = [];
       editor.view.updateState(freshState(editor, whole));
       refresh();
@@ -1080,15 +1108,38 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       paint();
       remember();
     }
+    /*
+      ⚠ REMEMBERED PER PIECE, NOT PER VISIT. Michael: *"Ideally its saved per
+      [piece] because its unlikely to be frequently changed."* A book is
+      written in chapters for months; an essay never is — so the choice
+      belongs to the piece, and opening the book should open it the way you
+      left it. The first build kept it in the URL, which forgot it the moment
+      you arrived any other way.
+
+      In the lab it is kept in THIS BROWSER (localStorage, keyed by the piece),
+      because the lab writes nothing to the database — Michael's one
+      condition. Where the shipped version keeps it is a decision recorded in
+      plan 47: it must follow the piece across devices WITHOUT counting as an
+      edit (see `music_is_not_an_edit.sql` for the trap).
+    */
+    const viewKey = `lf-view:${data.key}`;
+    function storedView(): 'whole' | 'chapter' {
+      try {
+        return localStorage.getItem(viewKey) === 'chapter' ? 'chapter' : 'whole';
+      } catch {
+        return 'whole';
+      }
+    }
     function remember() {
       viewBox
         .querySelectorAll('button')
         .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
-      const u = new URL(location.href);
-      if (view === 'chapter') u.searchParams.set('view', 'chapter');
-      else u.searchParams.delete('view');
-      // `history.state` passed through: the ClientRouter drops null-state entries.
-      history.replaceState(history.state, '', u);
+      try {
+        if (view === 'chapter') localStorage.setItem(viewKey, 'chapter');
+        else localStorage.removeItem(viewKey);
+      } catch {
+        // Private window or blocked storage: the switch still works, it just isn't remembered.
+      }
     }
     viewBox.addEventListener('click', (e) => {
       const b = (e.target as Element).closest<HTMLButtonElement>('[data-view]');
@@ -1479,7 +1530,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     requestAnimationFrame(() => {
       current = whereReading();
       paint();
-      if (new URL(location.href).searchParams.get('view') === 'chapter' && !viewBox.hidden) enterChapters();
+      if (storedView() === 'chapter' && !viewBox.hidden) enterChapters();
     });
   });
 </script>

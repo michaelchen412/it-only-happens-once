@@ -255,6 +255,12 @@ test.describe('the long-form lab', () => {
 
   test.describe('one chapter at a time', () => {
     const h2 = (sheet: Locator) => sheet.locator('#ws-editor .tiptap-doc > h2');
+    async function openInChapters(page: Page) {
+      const sheet = await open(page, '?piece=book');
+      await sheet.locator('[data-view="chapter"]').click();
+      await expect(h2(sheet)).toHaveCount(1);
+      return sheet;
+    }
 
     test('is offered only to a piece with chapters', async ({ page }) => {
       let sheet = await open(page, '?piece=book');
@@ -266,6 +272,24 @@ test.describe('the long-form lab', () => {
       await expect(sheet.locator('[data-lf-view]')).toBeHidden();
     });
 
+    test('is remembered per piece', async ({ page }) => {
+      // Michael: "Ideally its saved per [piece] because its unlikely to be
+      // frequently changed."
+      let sheet = await openInChapters(page);
+      await expect(sheet.locator('[data-view="chapter"]')).toHaveAttribute('aria-pressed', 'true');
+      sheet = await open(page, '?piece=book');
+      await expect(h2(sheet)).toHaveCount(1);
+      // Another piece is not affected.
+      sheet = await open(page);
+      await expect(sheet.locator('[data-view="whole"]')).toHaveAttribute('aria-pressed', 'true');
+      // And back to the whole piece is remembered too.
+      sheet = await open(page, '?piece=book');
+      await sheet.locator('[data-view="whole"]').click();
+      sheet = await open(page, '?piece=book');
+      await page.waitForTimeout(300);
+      await expect(h2(sheet)).toHaveCount(12);
+    });
+
     test('holds one chapter; the outline still lists the book; the foot turns the page', async ({ page }) => {
       const sheet = await open(page, '?piece=book');
       await sheet.locator('[data-view="chapter"]').click();
@@ -273,7 +297,6 @@ test.describe('the long-form lab', () => {
       await expect(h2(sheet)).toHaveText(/^1\. /);
       await expect(sheet.locator('.lf-row[style*="--depth: 0"]')).toHaveCount(12);
       await expect(sheet.locator('[data-lf-words]')).toContainText('in this chapter');
-      expect(page.url()).toContain('view=chapter');
 
       const ch5 = sheet.locator('.lf-row[style*="--depth: 0"]').nth(4).locator('.lf-item');
       await ch5.click();
@@ -290,8 +313,7 @@ test.describe('the long-form lab', () => {
     });
 
     test('each chapter keeps its own edits and its own undo', async ({ page }) => {
-      const sheet = await open(page, '?piece=book&view=chapter');
-      await expect(h2(sheet)).toHaveCount(1);
+      const sheet = await openInChapters(page);
       const doc = sheet.locator('#ws-editor .tiptap-doc');
       await doc.locator('p').first().click();
       await page.keyboard.press('End');
@@ -320,7 +342,7 @@ test.describe('the long-form lab', () => {
     });
 
     test('find searches the whole book and turns to the chapter a match is in', async ({ page }) => {
-      const sheet = await open(page, '?piece=book&view=chapter');
+      const sheet = await openInChapters(page);
       await expect(h2(sheet)).toHaveText(/^1\. /);
       await sheet.locator('[data-lf-find]').fill('Grief');
       await expect(sheet.locator('[data-lf-hits-count]')).toHaveText('1 match in 1 section');
@@ -346,10 +368,7 @@ test.describe('the long-form lab', () => {
     });
 
     test('a new top-level heading typed inside a chapter becomes a chapter of its own', async ({ page }) => {
-      const sheet = await open(page, '?piece=book&view=chapter');
-      // `?view=chapter` is applied a frame after the sheet opens; a click
-      // before that lands in the whole piece, and the switch replaces it.
-      await expect(h2(sheet)).toHaveCount(1);
+      const sheet = await openInChapters(page);
       const doc = sheet.locator('#ws-editor .tiptap-doc');
       // The end of the chapter, through the editor itself. ⚠ NOT Ctrl+End:
       // that moves the browser's caret, which ProseMirror only reads back on

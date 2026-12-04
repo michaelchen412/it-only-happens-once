@@ -245,6 +245,11 @@ export default defineConfig({
           // what KIND of corpus row this is — the same job TypeMark does in the
           // fragment manager, done with icons because the shelf is a rail.
           'book-open',
+          // The long-form lab's view switch (docs/plans/47): `scroll` is the
+          // whole piece as one continuous roll, beside `book-open` (above) for
+          // one chapter at a time. Lab-only today — delete with the lab unless
+          // the switch ships.
+          'scroll',
           'quotes',
           'music-notes',
           // The Sets row in the workshop nav (plan 40 §3). Distinct from
