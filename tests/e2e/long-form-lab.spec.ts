@@ -1,4 +1,4 @@
-// The long-form lab (docs/plans/47 · step 1) — the bench, driven.
+// The long-form lab (docs/plans/47 · step 1, round two) — the bench, driven.
 //
 // ⚠ THE FIRST TEST IS THE ONE THAT MATTERS. Michael's one condition on this
 // bench: *"as long as its not ACTUALLY editing and saving the data in the db."*
@@ -9,9 +9,10 @@
 // Deleted with the lab.
 
 import { test, expect } from './fixtures';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 const LAB = '/admin/lab/long-form';
+const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 async function open(page: Page, query = '') {
   await page.goto(`${LAB}${query}`);
@@ -21,20 +22,28 @@ async function open(page: Page, query = '') {
   return sheet;
 }
 
+/** How far below the scroller's top edge `el` sits, in px. */
+async function offsetInScroller(sheet: Locator, el: Locator) {
+  const [h, s] = await Promise.all([el.boundingBox(), sheet.locator('#ws-scroll').boundingBox()]);
+  return h && s ? Math.round(h.y - s.y) : 9999;
+}
+
 test.describe('the long-form lab', () => {
-  test('never attempts a write — typing, jumping, switching variants', async ({ page }) => {
+  test('never attempts a write — typing, finding, expanding, jumping', async ({ page }) => {
     const writes: string[] = [];
     page.on('request', (r) => {
       if (r.url().includes('/_actions/')) writes.push(r.url());
     });
-    const sheet = await open(page);
+    const sheet = await open(page, '?piece=book');
 
     await sheet.locator('#ws-editor .tiptap-doc').click();
     await page.keyboard.press('End');
     await page.keyboard.type(' A lab edit.');
-    await sheet.locator('[data-lf-group="v"] button[data-val="demand"]').click();
-    await sheet.locator('[data-lf-group="v"] button[data-val="wide"]').click();
-    await sheet.locator('.lf-rail .lf-item').first().click();
+    await sheet.locator('[data-lf-all]').click();
+    await sheet.locator('.lf-rail .lf-item').nth(5).click();
+    await sheet.locator('[data-lf-find]').fill('upstream');
+    await page.keyboard.press('Enter');
+    await sheet.locator('.lf-hit').first().click();
     // Longer than the shipped sheet's 1.2s autosave debounce, so a stray
     // autosave would have fired by now.
     await page.waitForTimeout(2000);
@@ -43,47 +52,169 @@ test.describe('the long-form lab', () => {
     expect(writes, 'the lab must not even TRY to call an action').toEqual([]);
   });
 
-  test('the margin rail outlines the piece, starting at the level it actually uses', async ({ page }) => {
-    const sheet = await open(page, '?v=margin&levels=headings');
+  test('the outline is headings only, starting at the level the piece actually uses', async ({ page }) => {
+    const sheet = await open(page);
     const items = sheet.locator('.lf-rail .lf-item');
     await expect(items.first()).toBeVisible();
     // Relative depth: the shallowest heading present is depth 0, whatever its number.
-    await expect(items.first()).toHaveAttribute('style', /--depth:\s*0/);
-    expect(await items.count()).toBeGreaterThan(2);
+    await expect(sheet.locator('.lf-row').first()).toHaveAttribute('style', /--depth:\s*0/);
+    // Exactly one row per heading in the document — no bold leads.
+    const headings = await sheet.locator('#ws-editor .tiptap-doc > :is(h1,h2,h3,h4,h5,h6)').count();
+    await expect(sheet.locator('.lf-row')).toHaveCount(headings);
   });
 
-  test('bold leads join the outline under their heading', async ({ page }) => {
-    const sheet = await open(page, '?levels=headings');
-    const headingsOnly = await sheet.locator('.lf-rail .lf-item').count();
-    await sheet.locator('[data-lf-group="levels"] button[data-val="leads"]').click();
-    await expect(sheet.locator('.lf-rail .lf-item[data-kind="lead"]').first()).toBeVisible();
-    expect(await sheet.locator('.lf-rail .lf-item').count()).toBeGreaterThan(headingsOnly);
+  test('the book opens collapsed to its chapters, with the one you are in opened for you', async ({ page }) => {
+    const sheet = await open(page, '?piece=book');
+    const visible = sheet.locator('.lf-row:not([hidden])');
+    // The 12 chapters, and at most the sections of the one at the top of the
+    // page — never a chapter you are not in (the first build opened chapter
+    // 12 on load; see the re-measure after `openDialog`).
+    await expect(sheet.locator('.lf-row[style*="--depth: 0"]:not([hidden])')).toHaveCount(12);
+    const first = await visible.count();
+    expect(first).toBeLessThan(20);
+    for (const n of [4, 11]) {
+      await expect(sheet.locator('.lf-row[style*="--depth: 0"]').nth(n).locator('.lf-twist')).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+    }
+
+    // Open chapter 5 by hand: its sections appear; nothing scrolls.
+    const ch5 = sheet.locator('.lf-row[style*="--depth: 0"]').nth(4);
+    const before = await sheet.locator('#ws-scroll').evaluate((s) => s.scrollTop);
+    await ch5.locator('.lf-twist').click();
+    await expect(ch5.locator('.lf-twist')).toHaveAttribute('aria-expanded', 'true');
+    expect(await visible.count()).toBeGreaterThan(first);
+    expect(await sheet.locator('#ws-scroll').evaluate((s) => s.scrollTop)).toBe(before);
+
+    // Expand all reaches the third level; Collapse all puts it back.
+    await sheet.locator('[data-lf-all]').click();
+    await expect(sheet.locator('.lf-row[style*="--depth: 2"]:not([hidden])').first()).toBeVisible();
+    await expect(sheet.locator('[data-lf-all]')).toHaveText('Collapse all');
+    await sheet.locator('[data-lf-all]').click();
+    await expect(visible).toHaveCount(12);
   });
 
-  test('a jump brings the section to the top and puts the caret in it', async ({ page }) => {
-    const sheet = await open(page, '?levels=headings');
+  test('the outline does not rearrange under the pointer that is using it', async ({ page }) => {
+    // The first build closed chapter 1 as you arrived at chapter 7, and every
+    // row below it jumped up — the row under the pointer was no longer the one
+    // you had clicked.
+    const sheet = await open(page, '?piece=book');
+    const ch1 = sheet.locator('.lf-row[style*="--depth: 0"]').first();
+    await sheet.locator('.lf-item').first().click(); // reading chapter 1: its branch follows you open
+    await expect(ch1.locator('.lf-twist')).toHaveAttribute('aria-expanded', 'true');
+    const ch7 = sheet.locator('.lf-row[style*="--depth: 0"]').nth(6).locator('.lf-item');
+    const before = (await ch7.boundingBox())!.y;
+    await ch7.click();
+    await expect(ch7).toHaveAttribute('aria-current', 'location');
+    await page.waitForTimeout(400);
+    expect((await ch7.boundingBox())!.y).toBe(before);
+    // Leave the outline, and the branch you left folds away.
+    await page.mouse.move(900, 500);
+    await expect(ch1.locator('.lf-twist')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('a jump brings the heading to the top and puts the caret in it', async ({ page }) => {
+    const sheet = await open(page);
     const target = sheet.locator('.lf-rail .lf-item').nth(2);
     const text = (await target.textContent())!.trim();
     await target.click();
     await expect(target).toHaveAttribute('aria-current', 'location');
 
     const heading = sheet.locator('#ws-editor .tiptap-doc > :is(h1,h2,h3,h4)', { hasText: text }).first();
+    await expect.poll(() => offsetInScroller(sheet, heading)).toBeLessThan(80);
+    // Polled too: the caret lands on the glide's LAST frame, which can be a
+    // frame after the heading is already within 80px of the top.
     await expect
-      .poll(async () => {
-        const [h, s] = await Promise.all([heading.boundingBox(), sheet.locator('#ws-scroll').boundingBox()]);
-        return h && s ? Math.round(h.y - s.y) : 9999;
-      })
-      .toBeLessThan(80);
-    const caretIn = await page.evaluate(() => {
-      const n = window.getSelection()?.anchorNode;
-      const el = n instanceof Element ? n : n?.parentElement;
-      return el?.closest('h1,h2,h3,h4')?.textContent?.trim() ?? null;
-    });
-    expect(caretIn).toBe(text);
+      .poll(() =>
+        page.evaluate(() => {
+          const n = window.getSelection()?.anchorNode;
+          const el = n instanceof Element ? n : n?.parentElement;
+          return el?.closest('h1,h2,h3,h4')?.textContent?.trim() ?? null;
+        }),
+      )
+      .toBe(text);
   });
 
-  test('a heading typed into a blank piece appears in the outline as you write it', async ({ page }) => {
-    const sheet = await open(page, '?piece=blank&v=margin');
+  test('a jump across the whole book takes no longer than a short one', async ({ page }) => {
+    // Michael: "even if I click the button on the outline to move from chapter
+    // to chapter, I have to wait a few seconds because it's gradually
+    // scrolling all the way." The glide is capped at 280ms; 900 leaves room
+    // for a slow CI box without letting the old seconds-long scroll pass.
+    const sheet = await open(page, '?piece=book');
+    const last = sheet.locator('.lf-row[style*="--depth: 0"] .lf-item').last();
+    const text = (await last.textContent())!.trim();
+    const heading = sheet.locator('#ws-editor .tiptap-doc > h2', { hasText: text });
+
+    const t0 = Date.now();
+    await last.click();
+    await expect.poll(() => offsetInScroller(sheet, heading), { intervals: [25] }).toBeLessThan(80);
+    const ms = Date.now() - t0;
+    test.info().annotations.push({ type: 'chapter 1 → 12 ms', description: String(ms) });
+    expect(ms).toBeLessThan(900);
+  });
+
+  test('the highlight follows where you are reading', async ({ page }) => {
+    const sheet = await open(page, '?piece=book');
+    const ch7 = sheet.locator('#ws-editor .tiptap-doc > h2').nth(6);
+    await ch7.evaluate((el) => {
+      const s = el.closest<HTMLElement>('#ws-scroll')!;
+      s.scrollTop += el.getBoundingClientRect().top - s.getBoundingClientRect().top - 40;
+    });
+    const text = (await ch7.textContent())!.trim();
+    await expect(sheet.locator('.lf-item[aria-current]')).toHaveText(text);
+    // …and the branch it is in has opened.
+    await expect(sheet.locator('.lf-row[style*="--depth: 0"]').nth(6).locator('.lf-twist')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  test('find lists every match with its sentence; Enter walks them, a click selects one', async ({ page }) => {
+    const sheet = await open(page, '?piece=book');
+    await sheet.locator('#ws-editor .tiptap-doc').click();
+    await page.keyboard.press(`${mod}+KeyF`);
+    const find = sheet.locator('[data-lf-find]');
+    await expect(find).toBeFocused();
+
+    await page.keyboard.type('Grief');
+    // The tree gives way to results; one heading in the book says "Grief".
+    await expect(sheet.locator('.lf-list')).toBeHidden();
+    await expect(sheet.locator('[data-lf-hits-count]')).toHaveText('1 match in 1 section');
+    await expect(sheet.locator('.lf-hit mark')).toHaveText('Grief');
+
+    await find.fill('upstream');
+    const hits = sheet.locator('.lf-hit');
+    await expect(sheet.locator('[data-lf-hits-count]')).toHaveText(/^\d+ matches in \d+ sections$/);
+    expect(await hits.count()).toBeGreaterThan(1);
+    // Every result row is labelled with its chapter, because headings repeat.
+    await expect(sheet.locator('.lf-hit-where').first()).toContainText('›');
+
+    await page.keyboard.press('Enter');
+    await expect(sheet.locator('[data-lf-hits-count]')).toHaveText(/^1 of \d+$/);
+    await expect(find).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(sheet.locator('[data-lf-hits-count]')).toHaveText(/^2 of \d+$/);
+
+    await hits.nth(3).click();
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('upstream');
+  });
+
+  test('Escape in find goes back to writing, and leaves the sheet open', async ({ page }) => {
+    const sheet = await open(page, '?piece=book');
+    const find = sheet.locator('[data-lf-find]');
+    await find.fill('upstream');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveAttribute('open', '');
+    await expect(find).toHaveValue('');
+    await expect(sheet.locator('.lf-list')).toBeVisible();
+    // The match you were on is the editor's selection now.
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('upstream');
+  });
+
+  test('a heading typed into a blank piece brings the column in', async ({ page }) => {
+    const sheet = await open(page, '?piece=blank');
     await expect(sheet.locator('.lf-rail')).toBeHidden();
     await sheet.locator('#ws-editor .tiptap-doc').click();
     await page.keyboard.type('## Where it starts');
@@ -91,43 +222,10 @@ test.describe('the long-form lab', () => {
     await expect(sheet.locator('.lf-rail')).toBeVisible();
   });
 
-  test('an essay with no headings gets no rail at all — not even a hint', async ({ page }) => {
-    const sheet = await open(page, '?piece=control&v=margin&levels=leads');
+  test('an essay with no headings is the shipped sheet — no column, no find', async ({ page }) => {
+    const sheet = await open(page, '?piece=control');
     await expect(sheet.locator('.lf-rail')).toBeHidden();
-  });
-
-  test('on demand: the shortcut opens a filterable panel; Escape closes the panel, not the sheet', async ({ page }) => {
-    const sheet = await open(page, '?v=demand&levels=headings');
-    await expect(sheet.locator('.lf-rail')).toBeHidden();
-    await expect(sheet.locator('[data-lf-pop-toggle]')).toBeVisible();
-
-    await sheet.locator('#ws-editor .tiptap-doc').click();
-    await page.keyboard.press('Control+Alt+KeyO');
-    const pop = sheet.locator('#lf-pop');
-    await expect(pop).toBeVisible();
-    await expect(sheet.locator('[data-lf-filter]')).toBeFocused();
-
-    const all = await pop.locator('.lf-item').count();
-    const last = (await pop.locator('.lf-item').last().textContent())!.trim();
-    await page.keyboard.type(last.slice(0, 6));
-    expect(await pop.locator('.lf-item').count()).toBeLessThanOrEqual(all);
-
-    await page.keyboard.press('Escape');
-    await expect(pop).toBeHidden();
-    await expect(sheet).toHaveAttribute('open', '');
-  });
-
-  test('Today is the control: no rail, no button', async ({ page }) => {
-    const sheet = await open(page, '?v=today');
-    await expect(sheet.locator('.lf-rail')).toBeHidden();
-    await expect(sheet.locator('[data-lf-pop-toggle]')).toBeHidden();
-  });
-
-  test('the generated book mounts, and its outline nests three levels deep', async ({ page }) => {
-    const t0 = Date.now();
-    const sheet = await open(page, '?piece=book&levels=headings');
-    const ms = Date.now() - t0;
-    test.info().annotations.push({ type: 'book load ms', description: String(ms) });
-    await expect(sheet.locator('.lf-rail .lf-item[style*="--depth: 2"]').first()).toBeAttached();
+    const w = await sheet.evaluate((d) => d.getBoundingClientRect().width);
+    expect(w).toBeLessThanOrEqual(64 * 16 + 1);
   });
 });
