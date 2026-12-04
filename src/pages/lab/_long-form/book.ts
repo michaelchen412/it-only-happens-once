@@ -47,6 +47,12 @@ export interface OutlineRow {
 
 export interface BookPart {
   md: string;
+  /**
+   * The chapter without its own heading — what is shown under it when the
+   * heading has become the page's title (a chapter per page). The opening has
+   * no heading, so this is all of it.
+   */
+  body: string;
   /** The writing before the first top-level heading. */
   opening: boolean;
   title: string;
@@ -101,9 +107,14 @@ export function bookOf(md: string): Book {
     const heading = t.type === 'heading' ? (t as Tokens.Heading) : null;
     const text = heading ? headingText(heading.text) : '';
     if ((heading && heading.depth === top) || !parts.length) {
-      parts.push({ md: '', opening: !(heading && heading.depth === top), title: heading ? text : 'Opening' });
+      const opening = !(heading && heading.depth === top);
+      parts.push({ md: '', body: '', opening, title: opening ? 'Opening' : text });
+      parts[parts.length - 1].md += t.raw;
+      if (opening) parts[parts.length - 1].body += t.raw;
+    } else {
+      parts[parts.length - 1].md += t.raw;
+      parts[parts.length - 1].body += t.raw;
     }
-    parts[parts.length - 1].md += t.raw;
     if (heading) {
       const base = slugify(text);
       const n = seen.get(base) ?? 0;
@@ -111,7 +122,7 @@ export function bookOf(md: string): Book {
       outline.push({ level: heading.depth, text, ch: parts.length - 1, slug: n ? `${base}-${n + 1}` : base });
     }
   }
-  if (!parts.length) parts.push({ md: '', opening: true, title: 'Opening' });
+  if (!parts.length) parts.push({ md: '', body: '', opening: true, title: 'Opening' });
   const last = outline.findLast((r) => r.level === top);
   if (last && END_MATTER.test(last.text)) last.end = true;
   return { parts, outline, top, hasChapters: outline.filter((r) => r.level === top).length >= 2 };

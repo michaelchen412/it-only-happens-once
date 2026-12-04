@@ -409,7 +409,8 @@ test.describe('the long-form lab', () => {
     await sheet.locator('input[name="lf-format"][value="chapters"]').check();
     const [read] = await Promise.all([context.waitForEvent('page'), sheet.locator('[data-lf-read]').click()]);
     await read.waitForLoadState();
-    await expect(read.locator('[data-lfr-page] .reading > h2')).toHaveCount(1);
+    // A chapter per page: the first chapter's heading is the page's title.
+    await expect(read.locator('[data-lfr-page] article > h1')).toHaveText(/^1\. /);
     await expect(read.locator('select[name="book"]')).toHaveValue('chapters');
     // Remembered for the piece (in this browser, standing in for a column).
     sheet = await open(page, '?piece=book');

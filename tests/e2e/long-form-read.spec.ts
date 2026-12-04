@@ -145,21 +145,38 @@ test.describe('the long-form lab · reading', () => {
       await expect.poll(() => belowChrome(notes)).toBeLessThan(40);
     });
 
-    test('a book read a chapter per page: the whole outline, and the rail stays open as you turn', async ({ page }) => {
+    test('a book read a chapter per page: the chapter is the title, the work its subtitle; the rail stays as you turn', async ({
+      page,
+    }) => {
+      // Michael: "have the primary title not be the work but the chapter
+      // itself, and have a small subtitle to show what work it's part of."
       await open(page, '?piece=book&book=chapters&ch=2');
-      const reading = page.locator('[data-lfr-page] .reading');
-      await expect(reading.locator('> h2')).toHaveCount(1);
-      await expect(reading.locator('> h2')).toHaveText(/^3\. /);
+      const art = page.locator('[data-lfr-page]');
+      const title = art.locator('article > h1');
+      await expect(title).toHaveText(/^3\. /);
+      await expect(art.locator('.lfr-of-work')).toHaveText('A Book in Twelve Chapters');
+      await expect(art.locator('.reading > h2')).toHaveCount(0); // not said twice
+      await expect(page).toHaveTitle(/^Reading · 3\. .+ · A Book in Twelve Chapters/);
+
       await mark(page).click();
+      // The contents say which work they are the contents of.
+      await expect(rail(page).locator('.lfr-work')).toHaveText('A Book in Twelve Chapters');
       const chapters = rail(page).locator('.lf-row[style*="--depth: 0"]');
       await expect(chapters).toHaveCount(13); // twelve chapters and the notes
       await expect(chapters.first()).toContainText('1.');
+      // This chapter's row is the page's title.
+      await expect(chapters.nth(2).locator('.lf-item')).toHaveAttribute('aria-current', 'location');
+      await page.mouse.move(700, 500);
+      await page.mouse.wheel(0, 1500);
+      await chapters.nth(2).locator('.lf-item').click();
+      await expect(title).toBeFocused();
+      await expect.poll(() => belowChrome(title)).toBeLessThan(40);
 
       await page.locator('.lfr-turn [data-lfr-ch="3"]').click();
-      await expect(reading.locator('> h2')).toHaveText(/^4\. /);
+      await expect(title).toHaveText(/^4\. /);
       await expect(rail(page)).toBeVisible(); // remembered across the turn
       await chapters.nth(9).locator('.lf-item').click();
-      await expect(reading.locator('> h2')).toHaveText(/^10\. /);
+      await expect(title).toHaveText(/^10\. /);
     });
   });
 
@@ -214,9 +231,10 @@ test.describe('the long-form lab · reading', () => {
     test('Next turns the page without leaving the sheet', async ({ page }) => {
       await open(page, '?piece=book&book=chapters&surface=sheet');
       const sheet = page.locator('#site-reader');
-      await expect(sheet.locator('.reading > h2')).toHaveText(/^1\. /);
+      await expect(sheet.locator('article > h1')).toHaveText(/^1\. /);
+      await expect(sheet.locator('.lfr-of-work')).toHaveText('A Book in Twelve Chapters');
       await sheet.locator('.lfr-turn-next').click();
-      await expect(sheet.locator('.reading > h2')).toHaveText(/^2\. /);
+      await expect(sheet.locator('article > h1')).toHaveText(/^2\. /);
       await expect(sheet).toHaveAttribute('open', '');
       await expect(page).toHaveURL(/#read=lab-piece~1$/);
     });

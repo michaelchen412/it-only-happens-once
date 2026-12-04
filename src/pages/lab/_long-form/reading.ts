@@ -51,6 +51,12 @@ export class ReadingOutline {
     private lists: HTMLElement[],
     /** Asked to show a heading in another chapter (`els[i]` is null). */
     private elsewhere: (row: OutlineRow) => void,
+    /**
+     * A chapter per page: the page's title, which IS the chapter's heading
+     * there — the chapter's text arrives without it (`BookPart.body`), so its
+     * outline row points here instead of at a heading in `.reading`.
+     */
+    lead: HTMLElement | null = null,
   ) {
     this.rows = rows.map((r) => ({ ...r }));
     const top = Math.min(7, ...rows.map((r) => r.level));
@@ -70,7 +76,12 @@ export class ReadingOutline {
     */
     const dom = [...reading.querySelectorAll<HTMLElement>(':scope > :is(h1, h2, h3, h4, h5, h6)')];
     let k = 0;
-    this.els = rows.map((r) => (ch < 0 || r.ch === ch ? (dom[k++] ?? null) : null));
+    this.els = rows.map((r) => {
+      if (ch < 0) return dom[k++] ?? null;
+      if (r.ch !== ch) return null;
+      if (lead && r.level === top) return lead;
+      return dom[k++] ?? null;
+    });
     if (k !== dom.length) console.warn(`[long-form lab] ${dom.length} headings rendered, ${k} in the outline`);
 
     // ⚠ THE LISTS CAN OUTLIVE THIS OUTLINE: the sheet's rail and panel stay

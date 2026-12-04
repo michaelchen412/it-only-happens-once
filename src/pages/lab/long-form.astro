@@ -165,13 +165,27 @@ const inFrame = param('frame') === '1';
   0023), and repeating them under every chapter would close the book twelve
   times. The read time is the chapter's — the number a reader deciding whether
   to start this sitting actually wants.
+
+  ⚠ THE CHAPTER IS THE PAGE'S TITLE, AND THE WORK IS ITS SUBTITLE. Michael,
+  2026-12-04: *"it makes more sense to have the primary title not be the work
+  but the chapter itself, and have a small subtitle to show what work it's part
+  of."* So the chapter's own heading leaves its text (`BookPart.body`) and
+  becomes the h1, and the work's name sits small above it (`.lfr-of-work`).
+  The opening — the words before chapter one — has no heading of its own, so
+  it keeps the work's title and needs no subtitle.
 */
-const chapterItem = (k: number): WritingItem => ({
-  ...item,
-  bodyMarkdown: b.parts[k].md,
-  readMinutes: readingMinutes(b.parts[k].md),
-  neighbourhood: k === b.parts.length - 1 ? item.neighbourhood : undefined,
-});
+const chapterItem = (k: number): WritingItem => {
+  const part = b.parts[k];
+  return {
+    ...item,
+    title: part.opening ? item.title : part.title,
+    bodyMarkdown: part.body,
+    readMinutes: readingMinutes(part.body),
+    neighbourhood: k === b.parts.length - 1 ? item.neighbourhood : undefined,
+  };
+};
+/** The work's name above a chapter's title, when the title is the chapter's. */
+const ofWork = (k: number) => mode === 'chapters' && !b.parts[k].opening;
 const shown = mode === 'chapters' ? chapterItem(ch) : item;
 const sheetSlug = (k: number) => (k < 0 ? 'lab-piece' : `lab-piece~${k}`);
 const hasOutline = b.outline.length > 0;
@@ -190,7 +204,7 @@ const data = JSON.stringify({
 const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
 ---
 
-<SiteLayout title={`Reading · ${item.title}`} active="blog">
+<SiteLayout title={`Reading · ${ofWork(ch) ? `${shown.title} · ${item.title}` : item.title}`} active="blog">
   {
     /* The LAB strip — one form, so a change of setting can re-send the
       writing bench's text along with it. `data-astro-reload`: the
@@ -308,6 +322,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                     <Icon name="ph:caret-line-left" />
                   </button>
                 </div>
+                <p class="lfr-work">{item.title}</p>
                 <div class="lfr-rail-body" data-lf-scrollbox>
                   <ol class="lf-list" data-lfr-list />
                 </div>
@@ -322,6 +337,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
               <Icon name="ph:caret-left" class="size-3.5" /> The blog
             </a>
             <div class="prose-measure lfr-article mt-6" data-lfr-page data-lf-flashhost>
+              {ofWork(ch) && <p class="lfr-of-work">{item.title}</p>}
               <PostArticle item={shown} />
             </div>
             {mode === 'chapters' && (
@@ -380,6 +396,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         ) : (
           b.parts.map((part, k) => (
             <template data-reader-content={sheetSlug(k)}>
+              {ofWork(k) && <p class="lfr-of-work">{item.title}</p>}
               <PostArticle item={chapterItem(k)} />
               <nav class="lfr-turn" aria-label="Chapters">
                 <button type="button" class="lfr-turn-btn" data-read={sheetSlug(k - 1)} hidden={k === 0}>
@@ -434,6 +451,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                       <Icon name="ph:caret-line-left" />
                     </button>
                   </div>
+                  <p class="lfr-work">{item.title}</p>
                   <div class="lfr-rail-body" data-lf-scrollbox>
                     <ol class="lf-list" data-lfr-list />
                   </div>
@@ -457,6 +475,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                     <Icon name="ph:x" />
                   </button>
                 </div>
+                <p class="lfr-work">{item.title}</p>
                 <div class="lfr-drawer-body" data-lf-scrollbox>
                   <ol class="lf-list" data-lfr-list />
                 </div>
@@ -562,15 +581,44 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    padding: 0 0.25rem 0.5rem 1.75rem;
+    padding: 0 0.25rem 0.5rem var(--lfr-indent);
   }
-  /* The label lines up with the rows' text, which starts further left when
-     no row has a triangle to make room for (the manifesto's six sections). */
-  .lfr-rail:has([data-flat]) .lfr-rail-head {
-    padding-left: 0.625rem;
+  /* The label and the work's title line up with the rows' text, which starts
+     further left when no row has a triangle to make room for (the
+     manifesto's six sections) and further right past the phone's wider
+     triangles. One number per case, read by both. */
+  .lfr-rail {
+    --lfr-indent: 1.75rem;
   }
-  .lfr-drawer:has([data-flat]) .lfr-drawer-head {
-    padding-left: 0.875rem;
+  .lfr-rail:has([data-flat]) {
+    --lfr-indent: 0.625rem;
+  }
+  .lfr-drawer {
+    --lfr-indent: 3.125rem;
+  }
+  .lfr-drawer:has([data-flat]) {
+    --lfr-indent: 0.875rem;
+  }
+  /* Which work this is — so a reader deep in chapter nine, or one who opened
+     the contents of something they arrived at by a shared link, is never
+     unsure what they are browsing. (Michael, 2026-12-04.) The serif of the
+     titles, at the size of a row's text, so it heads the list without
+     out-shouting the page. */
+  .lfr-work {
+    padding: 0.1rem 0.75rem 0.75rem var(--lfr-indent);
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    line-height: 1.3;
+    color: var(--color-base-content);
+  }
+  /* The work's name above a chapter's own title, a chapter per page. Quiet:
+     the read time's register, one step up — a running head, not a heading. */
+  .lfr-of-work {
+    margin-bottom: 0.6rem;
+    font-family: var(--font-sans);
+    font-size: 0.8rem;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
   }
   /* The icon that opened them, in front of the label: the same mark in both
      places says "this is what that was". (Michael, 2026-12-04.) */
@@ -711,8 +759,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     }
   }
   .lfr-drawer-head {
-    /* Over the rows' text, past the phone's wider triangles. */
-    padding: max(0.75rem, env(safe-area-inset-top)) 0.5rem 0.5rem 3.125rem;
+    padding: max(0.75rem, env(safe-area-inset-top)) 0.5rem 0.5rem var(--lfr-indent);
   }
   .lfr-drawer-body {
     flex: 1;
@@ -1119,6 +1166,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
           ...pageDrawer.querySelectorAll<HTMLElement>('[data-lfr-list]'),
         ],
         (row) => go({ ch: String(row.ch) }, isHead(row) ? '' : row.slug),
+        // A chapter per page: the title IS the chapter's heading (chapterItem).
+        data.mode === 'chapters' ? article.querySelector<HTMLElement>('article > h1') : null,
       );
       page.cleanup(() => ctl.destroy());
       anchors(ctl, document.body);
@@ -1190,6 +1239,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
             hop.dataset.read = `lab-piece~${row.ch}`;
             hop.click();
           },
+          ch >= 0 ? inner.querySelector<HTMLElement>('article > h1') : null,
         );
         anchors(sheetCtl, dialog);
         const mark = contentsMark(inner.querySelector('article'), () => contents.press());
