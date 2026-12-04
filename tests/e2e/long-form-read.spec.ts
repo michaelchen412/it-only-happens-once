@@ -113,9 +113,10 @@ test.describe('the long-form lab · reading', () => {
         await mark(page).click();
         await expect(rail(page)).toBeVisible();
         await expect.poll(async () => (await textLeft()) !== before).toBe(moves);
-        // and never under the rail
+        // …and never under the rail, once it has finished gliding (0.25s):
+        // checked straight after the move STARTED, it caught the text mid-way.
         const railRight = await rail(page).evaluate((n) => n.getBoundingClientRect().right);
-        expect(await textLeft()).toBeGreaterThan(railRight);
+        await expect.poll(textLeft).toBeGreaterThan(railRight);
         await rail(page).locator('[data-lfr-fold]').click();
       }
     });
