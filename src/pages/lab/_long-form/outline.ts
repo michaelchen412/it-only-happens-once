@@ -38,6 +38,12 @@ export interface Entry {
   /** Has entries nested under it — i.e. can be expanded. */
   kids: boolean;
   /**
+   * In the chapter view, which chapter this heading lives in; `pos` is then a
+   * position in THAT chapter's document, not the editor's. -1 when the whole
+   * piece is in the editor.
+   */
+  part: number;
+  /**
    * Survives a rebuild, so a branch you opened stays open while you type.
    * ⚠ TEXT + OCCURRENCE, NOT POSITION: every keystroke above a heading moves
    * its position, and a key that moved with it would collapse the tree under
@@ -55,11 +61,11 @@ export interface Entry {
  * starts at H3. The shallowest heading actually used is the top, whatever its
  * number; the toolbar's H2/H3 are typography, not a schema.
  */
-export function outlineOf(doc: PMNode): Entry[] {
-  let top = 7;
-  doc.forEach((node) => {
-    if (node.type.name === 'heading') top = Math.min(top, node.attrs.level as number);
-  });
+export function outlineOf(doc: PMNode, top = 7, part = -1): Entry[] {
+  if (top === 7)
+    doc.forEach((node) => {
+      if (node.type.name === 'heading') top = Math.min(top, node.attrs.level as number);
+    });
 
   const out: Entry[] = [];
   const seen = new Map<string, number>();
@@ -73,10 +79,10 @@ export function outlineOf(doc: PMNode): Entry[] {
     let parent = out.length - 1;
     while (parent >= 0 && out[parent].depth >= depth) parent = out[parent].parent;
     if (parent >= 0) out[parent].kids = true;
-    const base = `${depth}|${text}`;
+    const base = `${part}|${depth}|${text}`;
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
-    out.push({ depth, text, pos: offset, parent, kids: false, key: `${base}|${n}` });
+    out.push({ depth, text, pos: offset, parent, kids: false, key: `${base}|${n}`, part });
   });
   return out;
 }
@@ -281,6 +287,8 @@ function flash(el: HTMLElement): void {
 export interface Match {
   from: number;
   to: number;
+  /** As `Entry.part`: the chapter the match is in, or -1 for the whole piece. */
+  part: number;
   /** The whole text of the paragraph or heading it is in, for the excerpt. */
   text: string;
   /** Where the match sits within `text`. */
@@ -302,7 +310,7 @@ export interface Match {
  * `pos + 1 + i` in the document with no table in between. The whole book, 60k
  * words, searches in single-digit milliseconds.
  */
-export function findAll(doc: PMNode, term: string): Match[] {
+export function findAll(doc: PMNode, term: string, part = -1): Match[] {
   const needle = term.trim().toLowerCase();
   if (needle.length < MIN_SEARCH) return [];
   const out: Match[] = [];
@@ -311,16 +319,17 @@ export function findAll(doc: PMNode, term: string): Match[] {
     const text = node.textBetween(0, node.content.size, undefined, ' ');
     const hay = text.toLowerCase();
     for (let i = hay.indexOf(needle); i !== -1; i = hay.indexOf(needle, i + needle.length)) {
-      out.push({ from: pos + 1 + i, to: pos + 1 + i + needle.length, text, s: i, e: i + needle.length });
+      out.push({ from: pos + 1 + i, to: pos + 1 + i + needle.length, part, text, s: i, e: i + needle.length });
     }
     return false;
   });
   return out;
 }
 
-/** The first match at or after `at`, wrapping to the first of all. */
-export function matchFrom(matches: Match[], at: number): number {
-  const i = matches.findIndex((m) => m.from >= at);
+/** The first match at or after `at` (in chapter `part`), wrapping to the first of all. */
+export function matchFrom(matches: Match[], at: number, part = -1): number {
+  // Matches are in reading order — chapter by chapter, then by position.
+  const i = matches.findIndex((m) => m.part > part || (m.part === part && m.from >= at));
   return i === -1 ? 0 : i;
 }
 

@@ -243,6 +243,17 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                   the top of the scrolling list, "3 of 41" scrolled away the
                   moment Enter walked past the first screen of results. */
               }
+              {
+                /* WHOLE PIECE / ONE CHAPTER. Here, with the outline, because
+                  it is a choice about how much of the outline's piece you are
+                  looking at — and it only exists once the piece has chapters
+                  (two or more top-level headings), so it must never be chrome
+                  on an essay. */
+              }
+              <div class="lf-view" role="group" aria-label="How much of the piece to show" data-lf-view hidden>
+                <button type="button" data-view="whole" aria-pressed="true">Whole piece</button>
+                <button type="button" data-view="chapter" aria-pressed="false">One chapter</button>
+              </div>
               <div class="lf-rail-tools">
                 <span class="lf-tools-outline">Outline</span>
                 <span class="lf-tools-find" data-lf-hits-count></span>
@@ -263,6 +274,21 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
               class="font-display placeholder:text-base-content/25 w-full border-none bg-transparent text-4xl font-light outline-none"
             />
             <div id="ws-editor" class="reading mt-6 min-h-96"></div>
+            {
+              /* The foot of a chapter, in the chapter view only: where the
+                chapter ends, the next one is one click — the way a book has a
+                next page, rather than sending you back up to the outline. */
+            }
+            <nav class="lf-turn" aria-label="Chapters" data-lf-turn hidden>
+              <button type="button" class="lf-turn-btn" data-lf-turn-to="prev">
+                <span class="lf-turn-dir">← Previous</span>
+                <span class="lf-turn-title" data-lf-turn-title></span>
+              </button>
+              <button type="button" class="lf-turn-btn lf-turn-next" data-lf-turn-to="next">
+                <span class="lf-turn-dir">Next →</span>
+                <span class="lf-turn-title" data-lf-turn-title></span>
+              </button>
+            </nav>
           </div>
         </div>
       </div>
@@ -444,6 +470,71 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   .lf-find:not(:placeholder-shown) ~ .lf-find-kbd,
   .lf-find:placeholder-shown ~ .lf-find-x {
     display: none;
+  }
+  .lf-view {
+    display: flex;
+    margin-top: 0.6rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    overflow: hidden;
+    font-size: 0.74rem;
+  }
+  .lf-view[hidden] {
+    display: none;
+  }
+  .lf-view button {
+    flex: 1;
+    padding: 0.28rem 0.4rem;
+    color: var(--text-faint);
+  }
+  .lf-view button + button {
+    border-left: 1px solid var(--color-base-300);
+  }
+  .lf-view button[aria-pressed='true'] {
+    background: color-mix(in oklab, var(--color-primary) 14%, transparent);
+    color: var(--color-base-content);
+  }
+  .lf-turn {
+    display: flex;
+    gap: 1rem;
+    margin-top: 4rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--color-base-300);
+    font-family: var(--font-sans);
+  }
+  .lf-turn[hidden] {
+    display: none;
+  }
+  .lf-turn-btn {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--radius-box);
+    text-align: left;
+  }
+  .lf-turn-btn[hidden] {
+    visibility: hidden;
+    display: flex;
+  }
+  .lf-turn-next {
+    text-align: right;
+    align-items: flex-end;
+  }
+  .lf-turn-btn:hover {
+    background: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+  }
+  .lf-turn-dir {
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-whisper);
+  }
+  .lf-turn-title {
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    color: var(--color-base-content);
   }
   .lf-rail-tools {
     display: flex;
@@ -691,6 +782,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   import { onPage } from '../../../scripts/page';
   import { countWords, minutesForWords } from '../../../lib/reading';
   import { MIN_SEARCH } from '../../../lib/search-highlight';
+  import { freshState, join, reshaped, split, textOf, topLevel, type Part } from '../../lab/_long-form/chapters';
   import {
     applyTree,
     clearMatches,
@@ -758,6 +850,18 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     const hand = new Map<string, boolean>();
     let expandAll = false;
 
+    /*
+      The chapter view's state (`_long-form/chapters.ts` has the design).
+      `parts` is the book cut at its top-level headings; `active` is the one
+      in the editor; `cutTop` is the heading level the cut was made at.
+    */
+    let view: 'whole' | 'chapter' = 'whole';
+    let parts: Part[] = [];
+    let active = 0;
+    let cutTop = 7;
+    const viewBox = $<HTMLElement>('[data-lf-view]');
+    const turn = $<HTMLElement>('[data-lf-turn]');
+
     const handle = mountRichEditor({
       editorEl: $<HTMLElement>('#ws-editor'),
       toolbarRoot: $<HTMLElement>('#ws-toolbar'),
@@ -786,7 +890,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       frame = requestAnimationFrame(refresh);
     }
     function refresh() {
-      entries = outlineOf(editor.state.doc);
+      entries = outlineAll();
       renderOutline(tree, entries);
       /*
         ⚠ NO OUTLINE, NO COLUMN — NOT EVEN A HINT. The first build said "No
@@ -801,12 +905,18 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       allBtn.hidden = !entries.some((e) => e.kids);
       railEl.toggleAttribute('data-flat', allBtn.hidden);
       const n = countWords(editor.getText());
-      words.textContent = `${n.toLocaleString()} words · ${minutesForWords(n)} min ·`;
-      const tops = entries.filter((e) => e.depth === 0).length;
+      if (view === 'whole') words.textContent = `${n.toLocaleString()} words · ${minutesForWords(n)} min ·`;
+      else {
+        const all = parts.reduce((sum, p, k) => sum + (k === active ? n : countWords(textOf(p.doc))), 0);
+        words.textContent = `${n.toLocaleString()} words in this chapter · ${all.toLocaleString()} in all ·`;
+      }
+      const tops = entries.filter((e) => e.depth === 0 && !e.key.endsWith('|opening')).length;
+      viewBox.hidden = view === 'whole' && tops < 2;
+      renderTurn();
       readout.textContent = entries.length
         ? `${tops} top-level · ${entries.length} headings · ${Math.max(0, ...entries.map((e) => e.depth)) + 1} deep`
         : 'no headings';
-      if (!jumping) current = entryAtScroll(editor, entries, scroller);
+      if (!jumping) current = whereReading();
       if (finding()) runFind(false);
       paint();
     }
@@ -815,6 +925,190 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       const parents = entries.flatMap((e, i) => (e.kids ? [i] : []));
       allBtn.textContent = parents.length && parents.every(isOpen) ? 'Collapse all' : 'Expand all';
     }
+
+    /*
+      The outline in either view. In the chapter view it is still the WHOLE
+      book's outline — that is how you move between chapters — so every
+      chapter not in the editor contributes its headings from its stashed
+      document, tagged with the chapter it lives in.
+    */
+    function outlineAll(): Entry[] {
+      if (view === 'whole') return outlineOf(editor.state.doc);
+      const out: Entry[] = [];
+      parts.forEach((p, k) => {
+        const own = outlineOf(k === active ? editor.state.doc : p.doc, cutTop, k);
+        const base = out.length;
+        if (p.opening) {
+          // The opening has no heading of its own to click, so it gets a row.
+          out.push({
+            depth: 0,
+            text: 'Opening',
+            pos: 0,
+            parent: -1,
+            kids: own.length > 0,
+            key: `${k}|opening`,
+            part: k,
+          });
+        }
+        const shift = out.length;
+        for (const e of own) out.push({ ...e, parent: e.parent >= 0 ? e.parent + shift : p.opening ? base : -1 });
+      });
+      return out;
+    }
+    /** The outline rows of the chapter in the editor: [from, to). */
+    function activeRange(): [number, number] {
+      if (view === 'whole') return [0, entries.length];
+      const a = entries.findIndex((e) => e.part === active);
+      if (a < 0) return [0, 0];
+      let b = a;
+      while (b < entries.length && entries[b].part === active) b++;
+      return [a, b];
+    }
+    /**
+     * Where you are reading. ⚠ IN THE CHAPTER VIEW, ONLY THE CHAPTER IN THE
+     * EDITOR IS MEASURED: the other chapters' rows carry positions in THEIR
+     * documents, and asking the editor's view for the node at one of those
+     * would return whatever unrelated block happens to sit there.
+     */
+    function whereReading(): number {
+      const [a, b] = activeRange();
+      const r = entryAtScroll(editor, entries.slice(a, b), scroller);
+      if (r >= 0) return a + r;
+      return view === 'chapter' && b > a ? a : -1; // above the chapter heading is still this chapter
+    }
+    /** Which outline row a document position in chapter `part` belongs to. */
+    function entryIn(part: number, pos: number): number {
+      const slice = entries.filter((e) => e.part === part);
+      const r = entryAt(slice, pos);
+      return r < 0 ? -1 : entries.indexOf(slice[r]);
+    }
+
+    // ── The chapter view ─────────────────────────────────────────────────────
+    const topIn = (el: Node | null) =>
+      el instanceof HTMLElement
+        ? el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+        : 0;
+    const titleOf = (p: Part | undefined) =>
+      !p ? '' : p.opening ? 'Opening' : p.doc.firstChild?.textContent.trim() || 'Untitled';
+
+    function load(k: number) {
+      active = k;
+      const p = parts[k];
+      editor.view.updateState(p.state ?? freshState(editor, p.doc));
+      scroller.scrollTop = 0;
+      refresh();
+    }
+    /**
+     * Put chapter `k` in the editor. Returns false when the book had to be cut
+     * again first — the outline the caller was acting on is then stale.
+     *
+     * ⚠ THE CHAPTER YOU LEAVE MAY NO LONGER BE ONE CHAPTER. Type a new
+     * top-level heading in the middle of it and it is two; delete its heading
+     * and it belongs to the one before; change the top level and every cut
+     * moves. Then the whole book is joined and cut again, and the chapter you
+     * asked for is found by its first block (the same node object survives a
+     * join and a cut). That re-cut drops every chapter's undo history, which
+     * is the honest price of the structure changing under it — and rare.
+     */
+    function turnTo(k: number): boolean {
+      parts[active].doc = editor.state.doc;
+      parts[active].state = editor.state;
+      const top = topLevel(parts.map((p) => p.doc));
+      if (top === cutTop && !reshaped(editor.state.doc, parts[active].opening, top)) {
+        load(k);
+        return true;
+      }
+      const anchor = parts[k]?.doc.firstChild;
+      parts = split(join(parts), top);
+      cutTop = top;
+      load(
+        Math.max(
+          0,
+          parts.findIndex((p) => p.doc.firstChild === anchor),
+        ),
+      );
+      return false;
+    }
+    /** Turn the page: the chapter from its top, caret at its start. */
+    function openChapter(k: number) {
+      hand.clear();
+      turnTo(k);
+      editor.chain().focus(1, { scrollIntoView: false }).run();
+      current = whereReading();
+      paint(true);
+    }
+    /*
+      ⚠ SWITCHING VIEW KEEPS YOUR PLACE. The sentence at the top of the screen
+      before the switch is at the top after it, in both directions — measured
+      as "how far into the chapter you had scrolled", which is the same number
+      in both views because the chapter is laid out identically in each.
+    */
+    function enterChapters() {
+      const doc = editor.state.doc;
+      cutTop = topLevel([doc]);
+      parts = split(doc, cutTop);
+      const at = posAtReadingLine(editor, scroller);
+      let k = 0;
+      let start = 0;
+      let kStart = 0;
+      parts.forEach((p, j) => {
+        if (at >= start) {
+          k = j;
+          kStart = start;
+        }
+        start += p.doc.content.size;
+      });
+      const into = scroller.scrollTop - topIn(editor.view.nodeDOM(kStart));
+      view = 'chapter';
+      d.dataset.view = view;
+      load(k);
+      scroller.scrollTop = topIn(editor.view.nodeDOM(0)) + into;
+      remember();
+    }
+    function enterWhole() {
+      parts[active].doc = editor.state.doc;
+      const into = scroller.scrollTop - topIn(editor.view.nodeDOM(0));
+      const start = parts.slice(0, active).reduce((sum, p) => sum + p.doc.content.size, 0);
+      const whole = join(parts);
+      view = 'whole';
+      d.dataset.view = view;
+      parts = [];
+      editor.view.updateState(freshState(editor, whole));
+      refresh();
+      scroller.scrollTop = topIn(editor.view.nodeDOM(start)) + into;
+      current = whereReading();
+      paint();
+      remember();
+    }
+    function remember() {
+      viewBox
+        .querySelectorAll('button')
+        .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+      const u = new URL(location.href);
+      if (view === 'chapter') u.searchParams.set('view', 'chapter');
+      else u.searchParams.delete('view');
+      // `history.state` passed through: the ClientRouter drops null-state entries.
+      history.replaceState(history.state, '', u);
+    }
+    viewBox.addEventListener('click', (e) => {
+      const b = (e.target as Element).closest<HTMLButtonElement>('[data-view]');
+      if (!b || b.dataset.view === view) return;
+      if (b.dataset.view === 'chapter') enterChapters();
+      else enterWhole();
+    });
+    function renderTurn() {
+      turn.hidden = view !== 'chapter';
+      if (turn.hidden) return;
+      const [prev, next] = turn.querySelectorAll<HTMLButtonElement>('[data-lf-turn-to]');
+      prev.hidden = active === 0;
+      next.hidden = active >= parts.length - 1;
+      prev.querySelector('[data-lf-turn-title]')!.textContent = titleOf(parts[active - 1]);
+      next.querySelector('[data-lf-turn-title]')!.textContent = titleOf(parts[active + 1]);
+    }
+    turn.addEventListener('click', (e) => {
+      const b = (e.target as Element).closest<HTMLButtonElement>('[data-lf-turn-to]');
+      if (b) openChapter(active + (b.dataset.lfTurnTo === 'next' ? 1 : -1));
+    });
 
     // ── The tree ─────────────────────────────────────────────────────────────
     /*
@@ -885,7 +1179,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         scrollFrame = requestAnimationFrame(() => {
           if (jumping) return; // a jump began between the event and this frame
           const was = current;
-          current = entryAtScroll(editor, entries, scroller);
+          current = whereReading();
           if (current !== was) paint(true);
         });
       },
@@ -899,11 +1193,29 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       outline not knowing where you asked to go. Released when the jump ends.
     */
     async function go(i: number) {
-      const e = entries[i];
+      let e = entries[i];
       if (!e) return;
       hand.clear(); // a jump ends every peek
+      if (view === 'chapter' && e.part !== active) {
+        // Another chapter: turn to it. Its heading IS the top of the page, so
+        // a click on the chapter itself ends there; a section inside it is
+        // jumped to once the chapter is in the editor — unless the book had to
+        // be re-cut on the way, when the row clicked may no longer exist.
+        const first = entries.findIndex((x) => x.part === e.part);
+        const key = e.key;
+        const clean = turnTo(e.part);
+        i = entries.findIndex((x) => x.key === key);
+        if (i === first || !clean || i < 0) {
+          editor.chain().focus(1, { scrollIntoView: false }).run();
+          current = whereReading();
+          paint(true);
+          return;
+        }
+        e = entries[i];
+      }
       current = i;
-      await moving(() => jumpTo(editor, e, scroller));
+      const target = e;
+      await moving(() => jumpTo(editor, target, scroller));
     }
     /*
       ⚠ ONLY THE NEWEST JUMP RELEASES THE PIN. Click chapter 1, then chapter 7
@@ -921,7 +1233,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       await run();
       if (mine !== jumpToken) return;
       jumping = false;
-      current = entryAtScroll(editor, entries, scroller);
+      current = whereReading();
       paint(true);
     }
 
@@ -941,7 +1253,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       no learning.
     */
     const finding = () => find.value.trim().length >= MIN_SEARCH;
-    const sectionOf = (m: Match) => entryAt(entries, m.from);
+    const sectionOf = (m: Match) => entryIn(m.part, m.from);
+    const here = () => (view === 'chapter' ? active : -1);
 
     function runFind(fresh: boolean) {
       if (!finding()) {
@@ -952,7 +1265,12 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         clearMatches();
         return;
       }
-      matches = findAll(editor.state.doc, find.value);
+      // The whole piece, always — in the chapter view, every chapter's stashed
+      // document as well as the one in the editor.
+      matches =
+        view === 'whole'
+          ? findAll(editor.state.doc, find.value)
+          : parts.flatMap((p, k) => findAll(k === active ? editor.state.doc : p.doc, find.value, k));
       if (fresh) hit = -1;
       else hit = Math.min(hit, matches.length - 1);
       railEl.dataset.mode = 'find';
@@ -961,7 +1279,9 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       markHit();
     }
     function markHit() {
-      paintMatches(editor.view, matches, hit);
+      // Only the chapter in the editor can be painted; the rest are listed.
+      const shown = matches.filter((m) => m.part === here());
+      paintMatches(editor.view, shown, hit >= 0 ? shown.indexOf(matches[hit]) : -1);
       hitsBox.querySelectorAll('.lf-hit[data-active]').forEach((b) => b.removeAttribute('data-active'));
       const row = hitsBox.querySelector<HTMLElement>(`.lf-hit[data-n="${hit}"]`);
       if (row) {
@@ -971,9 +1291,17 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       if (hit >= 0) hitsCount.textContent = `${(hit + 1).toLocaleString()} of ${matches.length.toLocaleString()}`;
     }
     async function goHit(n: number, select: boolean) {
-      const m = matches[n];
+      let m = matches[n];
       if (!m) return;
       hand.clear();
+      if (m.part !== here()) {
+        // In another chapter: turn to it first. `turnTo` re-runs the search
+        // over the new arrangement; unless the book had to be re-cut, the
+        // match is at the same place in the list.
+        if (!turnTo(m.part)) return;
+        m = matches[n];
+        if (!m) return;
+      }
       hit = n;
       markHit();
       await moving(() => jumpToMatch(editor, m, scroller, select));
@@ -983,8 +1311,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       const n =
         hit < 0
           ? dir === 1
-            ? matchFrom(matches, posAtReadingLine(editor, scroller))
-            : matchFrom(matches, posAtReadingLine(editor, scroller)) - 1
+            ? matchFrom(matches, posAtReadingLine(editor, scroller), here())
+            : matchFrom(matches, posAtReadingLine(editor, scroller), here()) - 1
           : hit + dir;
       void goHit((n + matches.length) % matches.length, false);
     }
@@ -1120,7 +1448,16 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     $<HTMLButtonElement>('[data-lf-copy]').addEventListener('click', async (e) => {
       const b = e.currentTarget as HTMLButtonElement;
       try {
-        await navigator.clipboard.writeText(handle.getMarkdown());
+        // The whole piece in either view: in the chapter view, the chapters
+        // joined back — in memory, as everywhere else in this lab.
+        let md = handle.getMarkdown();
+        if (view === 'chapter') {
+          parts[active].doc = editor.state.doc;
+          const ser = (editor.storage as unknown as { markdown: { serializer: { serialize: (n: unknown) => string } } })
+            .markdown.serializer;
+          md = ser.serialize(join(parts));
+        }
+        await navigator.clipboard.writeText(md);
         b.textContent = 'Copied';
       } catch {
         b.textContent = 'Copy failed';
@@ -1140,8 +1477,9 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       was current: the book loaded with chapter 12 opened in the outline.
     */
     requestAnimationFrame(() => {
-      current = entryAtScroll(editor, entries, scroller);
+      current = whereReading();
       paint();
+      if (new URL(location.href).searchParams.get('view') === 'chapter' && !viewBox.hidden) enterChapters();
     });
   });
 </script>

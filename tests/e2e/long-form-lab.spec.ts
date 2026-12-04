@@ -44,6 +44,10 @@ test.describe('the long-form lab', () => {
     await sheet.locator('[data-lf-find]').fill('upstream');
     await page.keyboard.press('Enter');
     await sheet.locator('.lf-hit').first().click();
+    await sheet.locator('[data-lf-clear]').click();
+    await sheet.locator('[data-view="chapter"]').click();
+    await sheet.locator('[data-lf-turn-to="next"]').click();
+    await sheet.locator('[data-view="whole"]').click();
     // Longer than the shipped sheet's 1.2s autosave debounce, so a stray
     // autosave would have fired by now.
     await page.waitForTimeout(2000);
@@ -247,6 +251,125 @@ test.describe('the long-form lab', () => {
     await expect(sheet.locator('.lf-list')).toBeVisible();
     // The match you were on is the editor's selection now.
     await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('upstream');
+  });
+
+  test.describe('one chapter at a time', () => {
+    const h2 = (sheet: Locator) => sheet.locator('#ws-editor .tiptap-doc > h2');
+
+    test('is offered only to a piece with chapters', async ({ page }) => {
+      let sheet = await open(page, '?piece=book');
+      await expect(sheet.locator('[data-lf-view]')).toBeVisible();
+      sheet = await open(page, '?piece=blank');
+      await sheet.locator('#ws-editor .tiptap-doc').click();
+      await page.keyboard.type('## Only one');
+      await expect(sheet.locator('.lf-rail')).toBeVisible();
+      await expect(sheet.locator('[data-lf-view]')).toBeHidden();
+    });
+
+    test('holds one chapter; the outline still lists the book; the foot turns the page', async ({ page }) => {
+      const sheet = await open(page, '?piece=book');
+      await sheet.locator('[data-view="chapter"]').click();
+      await expect(h2(sheet)).toHaveCount(1);
+      await expect(h2(sheet)).toHaveText(/^1\. /);
+      await expect(sheet.locator('.lf-row[style*="--depth: 0"]')).toHaveCount(12);
+      await expect(sheet.locator('[data-lf-words]')).toContainText('in this chapter');
+      expect(page.url()).toContain('view=chapter');
+
+      const ch5 = sheet.locator('.lf-row[style*="--depth: 0"]').nth(4).locator('.lf-item');
+      await ch5.click();
+      await expect(h2(sheet)).toHaveText((await ch5.textContent())!.trim());
+      await expect(ch5).toHaveAttribute('aria-current', 'location');
+      expect(await sheet.locator('#ws-scroll').evaluate((s) => s.scrollTop)).toBe(0);
+
+      const next = sheet.locator('[data-lf-turn-to="next"]');
+      await expect(next).toContainText('6.');
+      await next.click();
+      await expect(h2(sheet)).toHaveText(/^6\. /);
+      await sheet.locator('[data-lf-turn-to="prev"]').click();
+      await expect(h2(sheet)).toHaveText(/^5\. /);
+    });
+
+    test('each chapter keeps its own edits and its own undo', async ({ page }) => {
+      const sheet = await open(page, '?piece=book&view=chapter');
+      await expect(h2(sheet)).toHaveCount(1);
+      const doc = sheet.locator('#ws-editor .tiptap-doc');
+      await doc.locator('p').first().click();
+      await page.keyboard.press('End');
+      await page.keyboard.type(' MARKER-ONE');
+      await sheet.locator('[data-lf-turn-to="next"]').click();
+      await expect(h2(sheet)).toHaveText(/^2\. /);
+      await doc.locator('p').first().click();
+      await page.keyboard.press('End');
+      await page.keyboard.type(' MARKER-TWO');
+
+      await sheet.locator('[data-lf-turn-to="prev"]').click();
+      await expect(doc).toContainText('MARKER-ONE');
+      await expect(doc).not.toContainText('MARKER-TWO');
+      // ⌘Z here reaches chapter 1's typing — never chapter 2's.
+      await doc.locator('p').first().click();
+      await page.keyboard.press(`${mod}+KeyZ`);
+      await expect(doc).not.toContainText('MARKER-ONE');
+      await sheet.locator('[data-lf-turn-to="next"]').click();
+      await expect(doc).toContainText('MARKER-TWO');
+
+      // And the whole piece is the chapters joined, edits and all.
+      await sheet.locator('[data-view="whole"]').click();
+      await expect(h2(sheet)).toHaveCount(12);
+      await expect(doc).toContainText('MARKER-TWO');
+      await expect(doc).not.toContainText('MARKER-ONE');
+    });
+
+    test('find searches the whole book and turns to the chapter a match is in', async ({ page }) => {
+      const sheet = await open(page, '?piece=book&view=chapter');
+      await expect(h2(sheet)).toHaveText(/^1\. /);
+      await sheet.locator('[data-lf-find]').fill('Grief');
+      await expect(sheet.locator('[data-lf-hits-count]')).toHaveText('1 match in 1 section');
+      await sheet.locator('.lf-hit').first().click();
+      await expect(h2(sheet)).toHaveText('10. Grief at work');
+      await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('Grief');
+    });
+
+    test('switching view keeps your place', async ({ page }) => {
+      const sheet = await open(page, '?piece=book');
+      const section = sheet.locator('.lf-row[style*="--depth: 0"]').nth(6).locator('.lf-item');
+      await section.click();
+      const heading = h2(sheet).filter({ hasText: (await section.textContent())!.trim() });
+      await expect.poll(() => offsetInScroller(sheet, heading)).toBeLessThan(80);
+      await page.waitForTimeout(300);
+      const before = await offsetInScroller(sheet, heading);
+      await sheet.locator('[data-view="chapter"]').click();
+      await expect(h2(sheet)).toHaveCount(1);
+      expect(Math.abs((await offsetInScroller(sheet, h2(sheet))) - before)).toBeLessThan(3);
+      await sheet.locator('[data-view="whole"]').click();
+      await expect(h2(sheet)).toHaveCount(12);
+      expect(Math.abs((await offsetInScroller(sheet, heading)) - before)).toBeLessThan(3);
+    });
+
+    test('a new top-level heading typed inside a chapter becomes a chapter of its own', async ({ page }) => {
+      const sheet = await open(page, '?piece=book&view=chapter');
+      // `?view=chapter` is applied a frame after the sheet opens; a click
+      // before that lands in the whole piece, and the switch replaces it.
+      await expect(h2(sheet)).toHaveCount(1);
+      const doc = sheet.locator('#ws-editor .tiptap-doc');
+      // The end of the chapter, through the editor itself. ⚠ NOT Ctrl+End:
+      // that moves the browser's caret, which ProseMirror only reads back on
+      // the next `selectionchange` — and an Enter sent in the same breath
+      // (faster than any hand) split the paragraph at the CLICK point.
+      await doc.evaluate((el) => {
+        (el as HTMLElement & { editor: { commands: { focus: (p: string) => void } } }).editor.commands.focus('end');
+      });
+      // TipTap's `focus` lands a frame later; keys sent before it go to the sheet.
+      await expect(doc).toBeFocused();
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('## Interlude');
+      await expect(sheet.locator('.lf-row[style*="--depth: 0"]')).toHaveCount(13);
+      // Turning on re-cuts the book: "next" from chapter 1 is now the
+      // interlude's neighbour, and chapter 2 is still chapter 2.
+      await sheet.locator('.lf-row[style*="--depth: 0"]').nth(2).locator('.lf-item').click();
+      await expect(h2(sheet)).toHaveText(/^2\. /);
+      await sheet.locator('[data-lf-turn-to="prev"]').click();
+      await expect(h2(sheet)).toHaveText('Interlude');
+    });
   });
 
   test('a heading typed into a blank piece brings the column in', async ({ page }) => {
