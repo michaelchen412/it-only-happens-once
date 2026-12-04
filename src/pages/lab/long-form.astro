@@ -1,0 +1,1264 @@
+---
+/*
+  /lab/long-form — a LOCAL-ONLY bench (docs/plans/47 · step 2), dev-gated
+  below, linked from nowhere. THE READING SIDE of the long-form lab; the
+  writing side is /admin/lab/long-form.
+
+  THE QUESTION: Michael's from the start — *"there's no way for me to jump from
+  place to place, whether I'm editing or I'm reading"* — and then, once the
+  editor had an answer: *"did we ever lab out the read view on public
+  frontend? and mobile views?"* (2026-12-04).
+
+  ── WHAT IS ALREADY DECIDED, AND SO IS NOT ASKED AGAIN ──────────────────────
+
+  The editor rounds settled the outline itself, and a reader meets the same
+  one (`_long-form/reading.ts` reuses it): headings only, a tree with relative
+  depth, open = the path to where you are, the highlight follows the scroll,
+  jumps take a quarter-second at any distance, and a piece with no headings
+  gets NOTHING — 58 of 59 published essays look exactly as they do today.
+
+  ── WHAT THIS BENCH ASKS ────────────────────────────────────────────────────
+
+    R1 · WHERE THE OUTLINE LIVES. ⚠ QUIET IS THE DEFAULT, by Michael's note
+           (2026-12-04): *"we probably dont want the outline shown by default,
+           we want some subtle way to show it only if theyre looking for it."*
+           Quiet    a "Contents" link in the line under the title, beside the
+                    read time; the bar arrives only when you SCROLL BACK UP —
+                    the gesture of someone looking for something — and folds
+                    away as you read on; in the sheet, one small icon in the
+                    sheet's own top bar. Nothing is on screen while you read.
+           The three it is judged against, all of them always-on —
+           Side rail   a column beside the text (desktop; a phone gets the bar)
+           Sticky bar  one line under the top bar — where you are, "3 / 12",
+                       a progress hairline — opening the outline on demand
+                       (a dropdown on desktop, a bottom sheet on a phone)
+           Contents    the list at the head of the piece, and nothing after
+    R2 · BOTH SURFACES: the permalink (the page scrolls under the site bar)
+           and the reader sheet (`Reader.astro`, the real one, over the page).
+    R3 · A BOOK FOR READERS: one long page, or one chapter per page with
+           Previous / Next — ⚠ THE AUTHOR'S CHOICE, PER PIECE, not the
+           reader's (Michael: *"from the backend, choose for the public
+           frontend whether it's chapter view or whole scroll"*). The writing
+           bench sets it under Publish… and "Read it ↗" sends it; the strip's
+           "Readers get" stands in for it here. The apparatus (subjects, share, related —
+           FragmentStrip) closes the WHOLE work, so it appears after the last
+           chapter only (ADR 0023: the apparatus closes the reading).
+    R4 · A LINK TO A SECTION: hover a heading for `#`, which copies a link
+           that lands there, under the sticky bars. ⚠ ALWAYS THE PERMALINK,
+           even from inside the sheet: the sheet's open state IS its hash
+           (`#read=<slug>`), so a section hash there would need Reader.astro to
+           parse a compound hash. A shared link is a permalink anyway.
+    R5 · MOBILE, in the same pass: "Open at phone width ↗" opens this very
+           page, with every setting, in a 390 × 844 window — with your session,
+           so a draft renders. ⚠ A WINDOW, NOT AN IFRAME, and the iframe was
+           built first: `src/middleware.ts` sends `X-Frame-Options: DENY` on
+           every response — clickjacking protection, "nothing on this site is
+           meant to be framed by anybody" — and that includes by itself. A lab
+           does not get to loosen it.
+
+  ── WHAT IS REAL, AND WHAT IS NOT ──────────────────────────────────────────
+
+    REAL · `SiteLayout`, `PostArticle`, `Reader`, the permalink's frame and
+           classes, `getWritingBySlug` with your session (so your draft renders
+           exactly as it would publish), the shipped Markdown renderer.
+    NOT  · section ids. The sanitizer strips `id`, and this bench does not
+           change the shipped renderer — headings are paired with outline rows
+           by position instead (`_long-form/book.ts` has the argument).
+    NOT  · the database, ever: one `select` per piece, and the writing bench's
+           "Read it ↗" POSTs its text HERE, to be rendered and forgotten.
+           ⚠ MICHAEL'S CONDITION: *"as long as its not ACTUALLY editing and
+           saving the data in the db."*
+*/
+import { Icon } from 'astro-icon/components';
+import SiteLayout from '../../layouts/SiteLayout.astro';
+import PostArticle from '../../components/PostArticle.astro';
+import Reader from '../../components/Reader.astro';
+import { getWritingBySlug, type WritingItem } from '../../lib/blog';
+import { readingMinutes } from '../../lib/markdown';
+import { BLANK, bookPiece, controlPiece, defaultPiece, listPieces, type LabPiece } from './_long-form/samples';
+import { bookOf } from './_long-form/book';
+import './_long-form/outline.css';
+
+if (import.meta.env.PROD) return Astro.redirect('/', 302);
+
+/*
+  Settings arrive as query parameters — or, when the writing bench sent its
+  text, as the fields of that POST, so that every control on this page can
+  re-send the same text with one setting changed (`data-lfr-form`).
+*/
+const posted = Astro.request.method === 'POST' ? await Astro.request.formData() : null;
+const param = (k: string): string | null => {
+  const v = posted?.get(k);
+  return typeof v === 'string' ? v : Astro.url.searchParams.get(k);
+};
+const pick = <T extends string>(list: readonly T[], v: string | null, d: T): T =>
+  list.includes(v as T) ? (v as T) : d;
+
+const pieces = await listPieces(Astro.locals.supabase);
+const structured = defaultPiece(pieces);
+const control = controlPiece(pieces);
+const book = bookPiece();
+const want = param('piece');
+const chosen: LabPiece =
+  (want === 'book' && book) ||
+  (want === 'blank' && BLANK) ||
+  (want === 'control' && control) ||
+  pieces.find((p) => p.key === want) ||
+  structured ||
+  book;
+
+const today = new Date().toISOString().slice(0, 10);
+const synthetic = (p: LabPiece): WritingItem => ({
+  id: `lab-${p.key}`,
+  slug: `lab-${p.key}`,
+  title: p.title || 'Untitled',
+  bodyMarkdown: p.body,
+  excerpt: '',
+  hasMore: false,
+  occurredAt: today,
+  updatedAt: null,
+  publishedAt: null,
+  precision: 'day',
+  readMinutes: readingMinutes(p.body),
+  subjects: [],
+  music: null,
+});
+let item: WritingItem =
+  (chosen.slug ? await getWritingBySlug(Astro.locals.supabase, chosen.slug, { includeUnpublished: true }) : null) ??
+  synthetic(chosen);
+
+// The writing bench's text, if it sent some: rendered as given, never stored.
+const postedBody = posted?.get('body');
+if (typeof postedBody === 'string') {
+  const t = posted?.get('title');
+  item = {
+    ...item,
+    bodyMarkdown: postedBody,
+    title: (typeof t === 'string' && t.trim()) || item.title,
+    readMinutes: readingMinutes(postedBody),
+  };
+}
+
+const b = bookOf(item.bodyMarkdown);
+const v = pick(['quiet', 'rail', 'bar', 'head'] as const, param('v'), 'quiet');
+const mode = param('book') === 'chapters' && b.hasChapters ? 'chapters' : 'whole';
+const ch = mode === 'chapters' ? Math.min(b.parts.length - 1, Math.max(0, Number(param('ch')) || 0)) : -1;
+const surface = pick(['page', 'sheet'] as const, param('surface'), 'page');
+/** In the phone window: the page without the LAB strip, so the phone sees only the page. */
+const inFrame = param('frame') === '1';
+
+/*
+  A chapter is the same essay with a shorter body. ⚠ THE APPARATUS ONLY ON THE
+  LAST ONE: subjects, share and related close the reading of the WORK (ADR
+  0023), and repeating them under every chapter would close the book twelve
+  times. The read time is the chapter's — the number a reader deciding whether
+  to start this sitting actually wants.
+*/
+const chapterItem = (k: number): WritingItem => ({
+  ...item,
+  bodyMarkdown: b.parts[k].md,
+  readMinutes: readingMinutes(b.parts[k].md),
+  neighbourhood: k === b.parts.length - 1 ? item.neighbourhood : undefined,
+});
+const shown = mode === 'chapters' ? chapterItem(ch) : item;
+const sheetSlug = (k: number) => (k < 0 ? 'lab-piece' : `lab-piece~${k}`);
+const hasOutline = b.outline.length > 0;
+
+const data = JSON.stringify({
+  rows: b.outline,
+  top: b.top,
+  ch,
+  mode,
+  v,
+  surface,
+  key: chosen.key,
+  sheetSlug: sheetSlug(ch),
+  posted: typeof postedBody === 'string',
+}).replace(/</g, '\\u003c');
+
+const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
+---
+
+<SiteLayout title={`Reading · ${item.title}`} active="blog">
+  {
+    /* The LAB strip — one form, so a change of setting can re-send the
+      writing bench's text along with it. `data-astro-reload`: the
+      ClientRouter would otherwise take over the submission. */
+  }
+  <form
+    method={posted ? 'post' : 'get'}
+    action="/lab/long-form"
+    class="lfr-strip"
+    data-lfr-form
+    data-astro-reload
+    hidden={inFrame}
+  >
+    <span class="lf-tag">LAB</span>
+    <label class="lfr-field">
+      <span>Piece</span>
+      <select name="piece">
+        {
+          structured && (
+            <option value={structured.key} selected={chosen === structured}>
+              {structured.title} — most structured
+            </option>
+          )
+        }
+        {
+          control && (
+            <option value="control" selected={chosen === control}>
+              Control: {control.title} (no headings)
+            </option>
+          )
+        }
+        <option value="book" selected={chosen === book}>Book: ~60k words of generated filler</option>
+        <optgroup label="Any piece">
+          {
+            pieces.map((p) => (
+              <option value={p.key} selected={chosen === p && p !== structured && p !== control}>
+                {p.title} · {statusWord(p.status)} · {p.headings} headings
+              </option>
+            ))
+          }
+        </optgroup>
+      </select>
+    </label>
+    <label class="lfr-field">
+      <span>Outline</span>
+      <select name="v">
+        <option value="quiet" selected={v === 'quiet'}>Quiet — only when looked for</option>
+        <option value="rail" selected={v === 'rail'}>Side rail</option>
+        <option value="bar" selected={v === 'bar'}>Sticky bar</option>
+        <option value="head" selected={v === 'head'}>Contents at the head</option>
+      </select>
+    </label>
+    {
+      b.hasChapters && (
+        <label
+          class="lfr-field"
+          title="The piece's own setting — in the writing bench it is under Publish…, and Read it ↗ brings it here"
+        >
+          <span>Readers get</span>
+          <select name="book">
+            <option value="whole" selected={mode === 'whole'}>
+              One page
+            </option>
+            <option value="chapters" selected={mode === 'chapters'}>
+              A chapter per page
+            </option>
+          </select>
+        </label>
+      )
+    }
+    <label class="lfr-field">
+      <span>Surface</span>
+      <select name="surface">
+        <option value="page" selected={surface === 'page'}>Permalink</option>
+        <option value="sheet" selected={surface === 'sheet'}>Reader sheet</option>
+      </select>
+    </label>
+    <button type="button" class="lfr-btn" data-lfr-phone title="This page, with these settings, in a phone-sized window"
+      >Open at phone width ↗</button
+    >
+    <input type="hidden" name="ch" value={String(Math.max(0, ch))} />
+    {inFrame && <input type="hidden" name="frame" value="1" />}
+    {
+      typeof postedBody === 'string' && (
+        <>
+          <input type="hidden" name="title" value={item.title} data-lfr-posted />
+          {/* A hidden input, not a <textarea>: the formatter indents a
+              textarea's content, and those spaces would become the text. A
+              hidden input keeps its value exactly, line breaks included. */}
+          <input type="hidden" name="body" value={postedBody} data-lfr-posted />
+        </>
+      )
+    }
+    <span class="lfr-note">
+      {
+        typeof postedBody === 'string'
+          ? 'Your text from the writing bench — nothing saved'
+          : hasOutline
+            ? `${b.outline.length} headings${b.hasChapters ? ` · ${b.parts.length} parts` : ''}`
+            : 'No headings: the reader sees today’s page'
+      }
+    </span>
+  </form>
+
+  {
+    (
+      <div class="lfr" data-v={v} data-mode={mode} data-has-outline={hasOutline ? '' : undefined}>
+        <div class="lfr-frame">
+          {hasOutline && (
+            <nav class="lfr-rail lfr-rail--page" aria-label="Contents">
+              <p class="lfr-label">Contents</p>
+              <div class="lfr-rail-body" data-lf-scrollbox>
+                <ol class="lf-list" data-lfr-list />
+              </div>
+            </nav>
+          )}
+          {/* The permalink's own frame — `pages/blog/[slug].astro`, copied
+              rather than imported because that page is a route, not a
+              component. Same classes, same widths, same ways back. */}
+          <div class="lfr-col mx-auto w-full max-w-2xl px-5 py-10 sm:py-16">
+            <a href="/blog" class="reader-back">
+              <Icon name="ph:caret-left" class="size-3.5" /> The blog
+            </a>
+            {hasOutline && (
+              <div class="lfr-bar lfr-bar--page" data-lfr-bar>
+                <button type="button" class="lfr-bar-btn" data-lfr-toggle aria-expanded="false" aria-haspopup="dialog">
+                  <Icon name="ph:list" class="lfr-bar-icon" />
+                  <span class="lfr-where" data-lfr-where>
+                    Contents
+                  </span>
+                  <span class="lfr-count" data-lfr-count />
+                  <Icon name="ph:caret-down" class="lfr-caret" />
+                </button>
+                <span class="lfr-progress">
+                  <i data-lfr-progress />
+                </span>
+                <div class="lfr-panel" data-lfr-panel hidden role="dialog" aria-label="Contents">
+                  <div class="lfr-panel-head">
+                    <span>Contents</span>
+                    <button type="button" class="lfr-panel-x" data-lfr-close aria-label="Close the contents">
+                      <Icon name="ph:x" />
+                    </button>
+                  </div>
+                  <div class="lfr-panel-body" data-lf-scrollbox>
+                    <ol class="lf-list" data-lfr-list />
+                  </div>
+                </div>
+                <div class="lfr-scrim" data-lfr-scrim hidden />
+              </div>
+            )}
+            <div class="prose-measure lfr-article mt-6" data-lfr-page data-lf-flashhost>
+              <PostArticle item={shown} />
+            </div>
+            {mode === 'chapters' && (
+              <nav class="lfr-turn" aria-label="Chapters">
+                <button type="button" class="lfr-turn-btn" data-lfr-ch={ch - 1} hidden={ch === 0}>
+                  <span class="lfr-turn-dir">← Previous</span>
+                  <span class="lfr-turn-title">{b.parts[ch - 1]?.title}</span>
+                </button>
+                <button
+                  type="button"
+                  class="lfr-turn-btn lfr-turn-next"
+                  data-lfr-ch={ch + 1}
+                  hidden={ch === b.parts.length - 1}
+                >
+                  <span class="lfr-turn-dir">Next →</span>
+                  <span class="lfr-turn-title">{b.parts[ch + 1]?.title}</span>
+                </button>
+              </nav>
+            )}
+            <div class="mt-8">
+              <a href="/blog" class="reader-back">
+                <Icon name="ph:caret-left" class="size-3.5" /> The blog
+              </a>
+            </div>
+          </div>
+        </div>
+
+        {/* The way into the sheet — the real `data-read` trigger the feed uses. */}
+        <button type="button" hidden data-read={sheetSlug(ch)} data-lfr-opensheet />
+      </div>
+    )
+  }
+
+  {
+    (
+      <>
+        <Reader returnLabel="Back to the lab" />
+        {/* What the sheet shows: one template for the piece, or one per
+            chapter — whose Previous / Next are `data-read` triggers INSIDE the
+            sheet, so turning a page is the Reader's own hop (it replaces the
+            history entry; "Back to the lab" still leaves in one step). */}
+        {mode === 'whole' ? (
+          <template data-reader-content="lab-piece">
+            <PostArticle item={item} />
+          </template>
+        ) : (
+          b.parts.map((part, k) => (
+            <template data-reader-content={sheetSlug(k)}>
+              <PostArticle item={chapterItem(k)} />
+              <nav class="lfr-turn" aria-label="Chapters">
+                <button type="button" class="lfr-turn-btn" data-read={sheetSlug(k - 1)} hidden={k === 0}>
+                  <span class="lfr-turn-dir">← Previous</span>
+                  <span class="lfr-turn-title">{b.parts[k - 1]?.title}</span>
+                </button>
+                <button
+                  type="button"
+                  class="lfr-turn-btn lfr-turn-next"
+                  data-read={sheetSlug(k + 1)}
+                  hidden={k === b.parts.length - 1}
+                >
+                  <span class="lfr-turn-dir">Next →</span>
+                  <span class="lfr-turn-title">{b.parts[k + 1]?.title}</span>
+                </button>
+              </nav>
+              {/* `part` is only here to name the chapter for a screen reader. */}
+              <span class="sr-only">{part.title}</span>
+            </template>
+          ))
+        )}
+        {/* The sheet's outline, built here and moved into the Reader's dialog
+            on boot — beside `.reader-inner`, never inside it, because that
+            div's children are replaced on every open (Reader.astro). */}
+        {hasOutline && (
+          <div hidden data-lfr-sheet-shells>
+            <nav class="lfr-rail lfr-rail--sheet" aria-label="Contents" data-lfr-sheet-rail>
+              <p class="lfr-label">Contents</p>
+              <div class="lfr-rail-body" data-lf-scrollbox>
+                <ol class="lf-list" data-lfr-list />
+              </div>
+            </nav>
+            <div class="lfr-bar lfr-bar--sheet" data-lfr-bar data-lfr-sheet-bar>
+              <button type="button" class="lfr-bar-btn" data-lfr-toggle aria-expanded="false" aria-haspopup="dialog">
+                <Icon name="ph:list" class="lfr-bar-icon" />
+                <span class="lfr-where" data-lfr-where>
+                  Contents
+                </span>
+                <span class="lfr-count" data-lfr-count />
+                <Icon name="ph:caret-down" class="lfr-caret" />
+              </button>
+              <span class="lfr-progress">
+                <i data-lfr-progress />
+              </span>
+              <div class="lfr-panel" data-lfr-panel hidden role="dialog" aria-label="Contents">
+                <div class="lfr-panel-head">
+                  <span>Contents</span>
+                  <button type="button" class="lfr-panel-x" data-lfr-close aria-label="Close the contents">
+                    <Icon name="ph:x" />
+                  </button>
+                </div>
+                <div class="lfr-panel-body" data-lf-scrollbox>
+                  <ol class="lf-list" data-lfr-list />
+                </div>
+              </div>
+              <div class="lfr-scrim" data-lfr-scrim hidden />
+            </div>
+            <button type="button" hidden data-lfr-hop />
+          </div>
+        )}
+      </>
+    )
+  }
+  <script is:inline type="application/json" id="lfr-data" set:html={data} />
+</SiteLayout>
+
+<style is:global>
+  /* ⚠ `is:global`, scoped by hand under `lfr-` class names: the outline's rows
+     and the heading anchors are built at runtime and carry no component scope,
+     and half of this styles the Reader's dialog, which is another component. */
+
+  /* ── The LAB strip ─────────────────────────────────────────────────────── */
+  .lfr-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 0.5rem 1.25rem;
+    border-bottom: 1px dashed color-mix(in oklab, var(--color-warning) 60%, transparent);
+    background: color-mix(in oklab, var(--color-warning) 7%, var(--color-base-100));
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+  }
+  .lfr-strip[hidden] {
+    display: none;
+  }
+  .lfr-strip .lf-tag {
+    padding: 0.05rem 0.4rem;
+    border: 1px solid color-mix(in oklab, var(--color-warning) 70%, transparent);
+    border-radius: 0.25rem;
+    letter-spacing: 0.08em;
+    color: var(--color-warning);
+  }
+  .lfr-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--text-whisper);
+  }
+  .lfr-field select {
+    max-width: 18rem;
+    padding: 0.15rem 0.3rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+  }
+  .lfr-note {
+    margin-left: auto;
+    color: var(--text-whisper);
+  }
+
+  .lfr-btn {
+    color: var(--text-muted);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  /* ── The permalink's frame, with and without a rail ───────────────────────
+     The rail needs ~16rem beside the 42rem column; below 64rem there is not
+     that much room, and the rail gives way to the bar. */
+  .lfr-rail {
+    display: none;
+    flex-direction: column;
+    font-family: var(--font-sans);
+  }
+  .lfr-label {
+    padding: 0 0.5rem 0.5rem 1.75rem;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-whisper);
+  }
+  .lfr-rail-body {
+    position: relative;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  @media (min-width: 64rem) {
+    .lfr[data-v='rail'] .lfr-frame {
+      display: grid;
+      grid-template-columns: 16rem minmax(0, 42rem);
+      justify-content: center;
+      gap: 2.5rem;
+    }
+    .lfr[data-v='rail'] .lfr-col {
+      margin-inline: 0;
+    }
+    .lfr[data-v='rail'] .lfr-rail--page {
+      display: flex;
+      position: sticky;
+      top: calc(3.25rem + 2rem);
+      align-self: start;
+      max-height: calc(100vh - 3.25rem - 4rem);
+      margin-top: 8.5rem;
+    }
+  }
+
+  /* ── The bar ───────────────────────────────────────────────────────────── */
+  .lfr-bar {
+    position: relative;
+    font-family: var(--font-sans);
+  }
+  .lfr-bar--page {
+    position: sticky;
+    /* Under the site bar (`h-13` in SiteLayout). */
+    top: 3.25rem;
+    z-index: 20;
+    margin: 0.5rem -0.5rem 0;
+    background: var(--color-base-100);
+  }
+  /* ⚠ RAISED WHILE THE CONTENTS ARE OPEN. The sticky bar is its own stacking
+     context at z-20 — the same as the floating back-to-top, which comes later
+     in the page and so sat ON TOP of the phone's bottom sheet. Open, the bar
+     goes above it and above the site bar (z-30), so the sheet's scrim covers
+     the whole screen as a sheet's should. */
+  .lfr-bar--page:has(> .lfr-panel:not([hidden])) {
+    z-index: 40;
+  }
+  .lfr[data-v='head'] .lfr-bar--page {
+    display: none;
+  }
+  /* QUIET: the bar is laid over the page rather than in it — it takes no room
+     while it is away — and is away until you scroll back up. `visibility`, so
+     a hidden bar cannot be tabbed into either. */
+  .lfr[data-v='quiet'] .lfr-bar--page {
+    position: fixed;
+    top: 3.25rem;
+    left: 50%;
+    width: min(42rem, 100vw);
+    margin: 0;
+    padding-inline: 0.75rem;
+    translate: -50% -0.5rem;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      translate 0.2s ease,
+      opacity 0.2s ease,
+      visibility 0s linear 0.2s;
+  }
+  .lfr[data-v='quiet'] .lfr-bar--page[data-revealed] {
+    translate: -50% 0;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      translate 0.2s ease,
+      opacity 0.2s ease;
+  }
+  /* The link under the title — the one way in that is always there. */
+  .lfr-meta-contents {
+    font-family: var(--font-sans);
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+    text-underline-offset: 3px;
+  }
+  .lfr-meta-contents:hover {
+    color: var(--color-base-content);
+  }
+  /* In the sheet: an icon and a count, no running title. */
+  #site-reader[data-lfr-v='quiet'] .lfr-bar--sheet .lfr-where,
+  #site-reader[data-lfr-v='quiet'] .lfr-bar--sheet .lfr-caret {
+    display: none;
+  }
+  @media (min-width: 64rem) {
+    .lfr[data-v='rail'] .lfr-bar--page {
+      display: none;
+    }
+  }
+  .lfr-bar-btn {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0 0.5rem;
+    border-radius: var(--radius-field);
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    text-align: left;
+  }
+  .lfr-bar-btn:hover {
+    color: var(--color-base-content);
+  }
+  .lfr-bar-icon,
+  .lfr-caret {
+    flex-shrink: 0;
+    color: var(--text-whisper);
+  }
+  .lfr-where {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lfr-count {
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-whisper);
+  }
+  .lfr-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: var(--color-base-300);
+    overflow: hidden;
+  }
+  .lfr-progress i {
+    display: block;
+    height: 100%;
+    background: color-mix(in oklab, var(--color-primary) 70%, transparent);
+    transform-origin: left;
+    transform: scaleX(0);
+  }
+
+  /* The panel: a dropdown under the bar on a desktop… */
+  .lfr-panel {
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + 0.35rem);
+    left: 0;
+    width: min(26rem, 100%);
+    max-height: min(32rem, 65vh);
+    display: flex;
+    flex-direction: column;
+    background: var(--color-base-100);
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    box-shadow: 0 16px 40px -16px rgb(0 0 0 / 0.45);
+  }
+  .lfr-panel[hidden],
+  .lfr-scrim[hidden] {
+    display: none;
+  }
+  .lfr-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.5rem 0.5rem 0.25rem 1rem;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-whisper);
+  }
+  .lfr-panel-x {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--radius-field);
+    color: var(--text-faint);
+  }
+  .lfr-panel-body {
+    position: relative;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 0.5rem 0.75rem 0.25rem;
+  }
+  .lfr-scrim {
+    display: none;
+  }
+  /* …and a bottom sheet on a phone, with rows a thumb can hit. */
+  @media (max-width: 40rem) {
+    .lfr-panel {
+      position: fixed;
+      top: auto;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: auto;
+      max-height: 72vh;
+      border-radius: 1rem 1rem 0 0;
+      border-width: 1px 0 0;
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .lfr-scrim:not([hidden]) {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 29;
+      background: rgb(0 0 0 / 0.4);
+    }
+    .lfr-panel .lf-item {
+      padding-block: 0.6rem;
+      font-size: 0.95rem;
+    }
+    .lfr-panel .lf-twist,
+    .lfr-panel .lf-twist-gap {
+      flex-basis: 2.25rem;
+      height: 2.6rem;
+    }
+  }
+
+  /* ── Contents at the head ──────────────────────────────────────────────── */
+  .lfr-head {
+    margin-top: 2rem;
+    padding: 0.75rem 0.5rem 0.75rem 0;
+    border-block: 1px solid var(--color-base-300);
+    font-family: var(--font-sans);
+  }
+  .lfr-head .lfr-label {
+    padding-left: 1.75rem;
+  }
+
+  /* ── The heading's link, and the toast that says it was copied ────────── */
+  .lfr-anchor {
+    margin-left: 0.4em;
+    padding: 0 0.2em;
+    font-family: var(--font-sans);
+    font-size: 0.7em;
+    font-weight: 400;
+    color: var(--text-whisper);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    vertical-align: 0.1em;
+  }
+  :is(h1, h2, h3, h4, h5, h6):hover > .lfr-anchor,
+  .lfr-anchor:focus-visible {
+    opacity: 1;
+  }
+  .lfr-anchor:hover {
+    color: var(--color-base-content);
+  }
+  /* No hover on a touch screen, so no invisible control to stumble into. */
+  @media (hover: none) {
+    .lfr-anchor {
+      display: none;
+    }
+  }
+  .lfr-toast {
+    position: fixed;
+    z-index: 60;
+    left: 50%;
+    bottom: 2rem;
+    translate: -50% 0;
+    padding: 0.5rem 0.9rem;
+    border-radius: var(--radius-field);
+    background: var(--color-base-content);
+    color: var(--color-base-100);
+    font-family: var(--font-sans);
+    font-size: 0.8rem;
+  }
+  .lfr-article,
+  #site-reader .reader-inner {
+    /* The landing wash is positioned against these. */
+    position: relative;
+  }
+
+  /* ── Chapters ───────────────────────────────────────────────────────────── */
+  .lfr-turn {
+    display: flex;
+    gap: 1rem;
+    margin-top: 3rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--color-base-300);
+    font-family: var(--font-sans);
+  }
+  .lfr-turn-btn {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--radius-box);
+    text-align: left;
+  }
+  .lfr-turn-btn[hidden] {
+    display: flex;
+    visibility: hidden;
+  }
+  .lfr-turn-next {
+    align-items: flex-end;
+    text-align: right;
+  }
+  .lfr-turn-btn:hover {
+    background: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+  }
+  .lfr-turn-dir {
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-whisper);
+  }
+  .lfr-turn-title {
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    color: var(--color-base-content);
+  }
+
+  /* ── In the reader sheet ───────────────────────────────────────────────────
+     The bar lives IN the sheet's own sticky top, to the right of the way
+     back: one line of chrome, not two. The rail widens the sheet, the way
+     Wide widened the writing sheet. */
+  #site-reader .reader-top .prose-measure:has(> .lfr-bar--sheet) {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .lfr-bar--sheet {
+    position: static;
+    flex: 1;
+    min-width: 0;
+  }
+  .lfr-bar--sheet .lfr-bar-btn {
+    justify-content: flex-end;
+    width: auto;
+    max-width: 100%;
+    margin-left: auto;
+  }
+  .lfr-bar--sheet .lfr-where {
+    flex: 0 1 auto;
+  }
+  .lfr-bar--sheet .lfr-panel {
+    left: auto;
+    right: 0;
+  }
+  #site-reader[data-lfr-v='head'] .lfr-bar--sheet {
+    display: none;
+  }
+  @media (min-width: 64rem) {
+    #site-reader[data-lfr-v='rail'] {
+      width: min(62rem, 100vw);
+    }
+    #site-reader[data-lfr-v='rail'] .lfr-rail--sheet {
+      display: flex;
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 17rem;
+      padding: 1.5rem 0.75rem 1.5rem 0.5rem;
+      border-right: 1px solid var(--color-base-300);
+    }
+    #site-reader[data-lfr-v='rail'] .reader-scroll {
+      margin-left: 17rem;
+    }
+    #site-reader[data-lfr-v='rail'] .lfr-bar--sheet {
+      display: none;
+    }
+  }
+</style>
+
+<script>
+  import { onPage } from '../../scripts/page';
+  import { ReadingOutline, type Surface } from './_long-form/reading';
+  import type { OutlineRow } from './_long-form/book';
+
+  interface Data {
+    rows: OutlineRow[];
+    top: number;
+    ch: number;
+    mode: 'whole' | 'chapters';
+    v: 'quiet' | 'rail' | 'bar' | 'head';
+    surface: 'page' | 'sheet';
+    key: string;
+    sheetSlug: string;
+    posted: boolean;
+  }
+
+  onPage((page) => {
+    const dataEl = document.getElementById('lfr-data');
+    const form = document.querySelector<HTMLFormElement>('[data-lfr-form]');
+    if (!dataEl || !form) return;
+    const data = JSON.parse(dataEl.textContent || '{}') as Data;
+    const rows = data.rows;
+
+    // ── Settings: every change re-sends the page, with the text if it came by POST.
+    function field(name: string): HTMLInputElement {
+      let el = form!.elements.namedItem(name) as HTMLInputElement | null;
+      if (!el) {
+        el = document.createElement('input');
+        el.type = 'hidden';
+        el.name = name;
+        form!.append(el);
+      }
+      return el;
+    }
+    function go(changes: Record<string, string>, hash = '') {
+      for (const [k, val] of Object.entries(changes)) field(k).value = val;
+      form!.action = `/lab/long-form${hash ? `#${encodeURIComponent(hash)}` : ''}`;
+      form!.submit();
+    }
+    form.addEventListener('change', (e) => {
+      const t = e.target as HTMLSelectElement;
+      if (t.name === 'piece') {
+        // Another piece: the writing bench's text belongs to the old one.
+        form.querySelectorAll('[data-lfr-posted]').forEach((n) => n.remove());
+        form.method = 'get';
+      }
+      go({ ch: t.name === 'piece' || t.name === 'book' ? '0' : field('ch').value });
+    });
+
+    // ── The phone: this page, these settings, a 390-wide window.
+    document.querySelector('[data-lfr-phone]')?.addEventListener('click', () => {
+      const f = form.cloneNode(true) as HTMLFormElement;
+      f.hidden = true;
+      f.removeAttribute('data-lfr-form');
+      f.target = 'lfr-phone';
+      const frame = document.createElement('input');
+      frame.type = 'hidden';
+      frame.name = 'frame';
+      frame.value = '1';
+      f.append(frame);
+      document.body.append(f);
+      // Named, so a second press reuses the same window rather than stacking them.
+      window.open('', 'lfr-phone', 'popup=yes,width=390,height=844');
+      f.submit();
+      f.remove();
+    });
+
+    const isHead = (r: OutlineRow) => r.level === data.top && rows.find((x) => x.ch === r.ch) === r;
+
+    /**
+     * The bar's dropdown / bottom sheet. `hide`, not `close`: it is a panel, not
+     * a dialog, and `src/tests/dialog-exit.test.ts` rightly reads any `.close()`
+     * as a dialog skipping its exit animation.
+     */
+    function wireBar(bar: HTMLElement | null, host: Document | HTMLElement) {
+      if (!bar) return { isOpen: () => false, hide: () => {}, open: () => {} };
+      const toggle = bar.querySelector<HTMLButtonElement>('[data-lfr-toggle]')!;
+      const panel = bar.querySelector<HTMLElement>('[data-lfr-panel]')!;
+      const scrim = bar.querySelector<HTMLElement>('[data-lfr-scrim]')!;
+      const open = () => {
+        panel.hidden = false;
+        scrim.hidden = false;
+        toggle.setAttribute('aria-expanded', 'true');
+        const cur = panel.querySelector<HTMLElement>('.lf-item[aria-current]') ?? panel.querySelector('.lf-item');
+        cur?.focus({ preventScroll: true });
+      };
+      const hide = (refocus = false) => {
+        if (panel.hidden) return;
+        panel.hidden = true;
+        scrim.hidden = true;
+        toggle.setAttribute('aria-expanded', 'false');
+        if (refocus) toggle.focus({ preventScroll: true });
+      };
+      toggle.addEventListener('click', () => (panel.hidden ? open() : hide()));
+      bar.querySelector('[data-lfr-close]')?.addEventListener('click', () => hide(true));
+      scrim.addEventListener('click', () => hide());
+      // A row jumps and the panel goes; a triangle only opens a branch.
+      panel.addEventListener('click', (e) => {
+        if ((e.target as Element).closest('.lf-item')) hide();
+      });
+      page.on(host, 'pointerdown', (e) => {
+        if (!panel.hidden && !bar.contains(e.target as Node)) hide();
+      });
+      return { isOpen: () => !panel.hidden, hide, open };
+    }
+
+    /** `#` on each heading: copies a link that lands there. Always the permalink (see header). */
+    function anchors(ctl: ReadingOutline, toastHost: HTMLElement) {
+      ctl.els.forEach((el, i) => {
+        if (!el || el.querySelector(':scope > .lfr-anchor')) return;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'lfr-anchor';
+        b.textContent = '#';
+        b.setAttribute('aria-label', `Copy a link to “${ctl.entries[i].text}”`);
+        b.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const u = new URL('/lab/long-form', location.origin);
+          u.searchParams.set('piece', data.key);
+          u.searchParams.set('v', data.v);
+          if (data.mode === 'chapters') {
+            u.searchParams.set('book', 'chapters');
+            u.searchParams.set('ch', String(rows[i].ch));
+          }
+          u.hash = ctl.entries[i].key;
+          let said = 'Link copied';
+          try {
+            await navigator.clipboard.writeText(u.href);
+            if (data.posted) said += ' — it opens the saved text, not these edits';
+          } catch {
+            said = 'Could not copy the link';
+          }
+          const t = document.createElement('div');
+          t.className = 'lfr-toast';
+          t.setAttribute('role', 'status');
+          t.textContent = said;
+          toastHost.append(t);
+          setTimeout(() => t.remove(), 1800);
+        });
+        el.append(b);
+      });
+    }
+
+    function headList(article: Element | null): HTMLElement | null {
+      const reading = article?.querySelector('.reading');
+      if (data.v !== 'head' || !reading) return null;
+      const nav = document.createElement('nav');
+      nav.className = 'lfr-head';
+      nav.setAttribute('aria-label', 'Contents');
+      const label = document.createElement('p');
+      label.className = 'lfr-label';
+      label.textContent = 'Contents';
+      const ol = document.createElement('ol');
+      ol.className = 'lf-list';
+      nav.append(label, ol);
+      reading.before(nav);
+      return ol;
+    }
+
+    /**
+     * QUIET's always-there way in: "· Contents" on the line under the title,
+     * beside the read time — where a reader deciding how to read a long piece
+     * is already looking, and nowhere they will see it again while reading.
+     */
+    function metaLink(art: Element | null, openPanel: () => void) {
+      const line = art?.querySelector(':scope > h1 + div');
+      if (data.v !== 'quiet' || !line || line.querySelector('.lfr-meta-contents')) return;
+      const dot = document.createElement('span');
+      dot.className = 'font-sans';
+      dot.textContent = '·';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lfr-meta-contents';
+      b.textContent = 'Contents';
+      b.addEventListener('click', openPanel);
+      line.append(dot, b);
+    }
+
+    // ── The permalink ────────────────────────────────────────────────────────
+    const article = document.querySelector<HTMLElement>('[data-lfr-page]');
+    const pageReading = article?.querySelector<HTMLElement>('.reading');
+    const pageBarEl = document.querySelector<HTMLElement>('.lfr-bar--page');
+    let pageCtl: ReadingOutline | null = null;
+    if (article && pageReading && rows.length) {
+      const siteBar = document.querySelector<HTMLElement>('.site-bar');
+      // Only a bar IN the page (sticky) covers text for good; QUIET's is laid
+      // over it, comes and goes, and is sent away by every jump.
+      const barShown = () => {
+        if (!pageBarEl) return false;
+        const cs = getComputedStyle(pageBarEl);
+        return cs.display !== 'none' && cs.position === 'sticky';
+      };
+      const surface: Surface = {
+        scroller: document.scrollingElement as HTMLElement,
+        events: window,
+        // ⚠ THE STUCK POSITION, NOT WHERE THE BAR IS NOW. Before the page has
+        // scrolled, the bar sits 150px down; a jump measured against that
+        // lands its heading under the bar once it sticks.
+        viewTop: () => (siteBar?.getBoundingClientRect().bottom ?? 0) + (barShown() ? pageBarEl!.offsetHeight : 0),
+        viewBottom: () => window.innerHeight,
+      };
+      const lists = [
+        ...document.querySelectorAll<HTMLElement>('.lfr-rail--page [data-lfr-list], .lfr-bar--page [data-lfr-list]'),
+      ];
+      const head = headList(article);
+      if (head) lists.push(head);
+      pageCtl = new ReadingOutline(
+        surface,
+        pageReading,
+        rows,
+        data.ch,
+        {
+          lists,
+          where: pageBarEl?.querySelector('[data-lfr-where]'),
+          count: pageBarEl?.querySelector('[data-lfr-count]'),
+          progress: pageBarEl?.querySelector('[data-lfr-progress]'),
+        },
+        (row) => go({ ch: String(row.ch) }, isHead(row) ? '' : row.slug),
+      );
+      const ctl = pageCtl;
+      page.cleanup(() => ctl.destroy());
+      anchors(ctl, document.body);
+      const bar = wireBar(pageBarEl, document);
+      const reveal = (on: boolean) => pageBarEl?.toggleAttribute('data-revealed', on);
+      metaLink(article.querySelector('article'), () => {
+        reveal(true);
+        bar.open();
+      });
+      /*
+        QUIET's reveal. Scrolling back UP by more than a flick, anywhere below
+        the title, brings the bar; scrolling on DOWN sends it away, unless the
+        contents are open. ⚠ NOT WHILE A JUMP IS MOVING THE PAGE: a jump up
+        would summon the bar over the heading it was landing, and a jump is
+        not a reader looking for anything — it is a reader who found it.
+      */
+      if (data.v === 'quiet' && pageBarEl) {
+        let last = window.scrollY;
+        let travel = 0;
+        page.on(
+          window,
+          'scroll',
+          () => {
+            const y = window.scrollY;
+            const dy = y - last;
+            last = y;
+            if (ctl.busy) {
+              travel = 0;
+              if (!bar.isOpen()) reveal(false);
+              return;
+            }
+            travel = Math.sign(dy) === Math.sign(travel) ? travel + dy : dy;
+            const below = pageReading.getBoundingClientRect().top < (siteBar?.getBoundingClientRect().bottom ?? 0);
+            if (travel < -60 && below) reveal(true);
+            else if ((travel > 30 || !below) && !bar.isOpen()) reveal(false);
+          },
+          { passive: true },
+        );
+      }
+      page.on(document, 'keydown', (e) => {
+        if ((e as KeyboardEvent).key === 'Escape' && bar.isOpen()) bar.hide(true);
+      });
+
+      // A section link someone ARRIVED with. Not `#read=…`, which is the sheet's.
+      const h = decodeURIComponent(location.hash.slice(1));
+      if (h && !h.startsWith('read=')) void document.fonts.ready.then(() => ctl.goToSlug(h, true));
+    }
+    document
+      .querySelectorAll<HTMLButtonElement>('.lfr-turn [data-lfr-ch]')
+      .forEach((b) => b.addEventListener('click', () => go({ ch: b.dataset.lfrCh! })));
+
+    // ── The reader sheet ─────────────────────────────────────────────────────
+    const dialog = document.getElementById('site-reader') as HTMLDialogElement | null;
+    const shells = document.querySelector<HTMLElement>('[data-lfr-sheet-shells]');
+    const inner = dialog?.querySelector<HTMLElement>('.reader-inner');
+    if (dialog && inner && shells && rows.length) {
+      dialog.dataset.lfrV = data.v;
+      const rail = shells.querySelector<HTMLElement>('[data-lfr-sheet-rail]')!;
+      const sheetBar = shells.querySelector<HTMLElement>('[data-lfr-sheet-bar]')!;
+      const hop = shells.querySelector<HTMLButtonElement>('[data-lfr-hop]')!;
+      dialog.prepend(rail);
+      dialog.querySelector('.reader-top .prose-measure')?.append(sheetBar);
+      dialog.append(hop);
+      const bar = wireBar(sheetBar, dialog);
+
+      /*
+        ⚠ ESCAPE WITH THE CONTENTS OPEN CLOSES THE CONTENTS, NOT THE SHEET.
+        Reader.astro routes the dialog's `cancel` to dismissing the whole
+        sheet. This listener is on the same element in the CAPTURE phase, so
+        at the target it runs first (Chromium ≥ 89 orders capture before
+        bubble there) and can stop the Reader's from hearing it at all.
+      */
+      const onCancel = (e: Event) => {
+        if (!bar.isOpen()) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        bar.hide(true);
+      };
+      dialog.addEventListener('cancel', onCancel, { capture: true });
+      page.cleanup(() => dialog.removeEventListener('cancel', onCancel, { capture: true }));
+
+      let sheetCtl: ReadingOutline | null = null;
+      let pending: string | null = null;
+      const readerTop = dialog.querySelector<HTMLElement>('.reader-top')!;
+      const scroller = dialog.querySelector<HTMLElement>('.reader-scroll')!;
+
+      /*
+        The sheet's content is replaced on every open and every hop
+        (`inner.replaceChildren`), so the outline is rebuilt whenever it is.
+        Observing `childList` on `.reader-inner` only: the contents-at-the-head
+        list is inserted DEEPER than that, so building it cannot retrigger
+        this.
+      */
+      const rebuild = () => {
+        sheetCtl?.destroy();
+        sheetCtl = null;
+        const reading = inner.querySelector<HTMLElement>('.reading');
+        if (!reading) return;
+        const slug = dialog.dataset.readerSlug ?? '';
+        const ch = slug.includes('~') ? Number(slug.split('~')[1]) : -1;
+        inner.setAttribute('data-lf-flashhost', '');
+        const lists = [
+          ...dialog.querySelectorAll<HTMLElement>(
+            '[data-lfr-sheet-rail] [data-lfr-list], [data-lfr-sheet-bar] [data-lfr-list]',
+          ),
+        ];
+        const head = headList(inner.querySelector('article'));
+        if (head) lists.push(head);
+        sheetCtl = new ReadingOutline(
+          {
+            scroller,
+            events: scroller,
+            viewTop: () => readerTop.getBoundingClientRect().bottom,
+            viewBottom: () => scroller.getBoundingClientRect().bottom,
+          },
+          reading,
+          rows,
+          ch,
+          {
+            lists,
+            where: sheetBar.querySelector('[data-lfr-where]'),
+            count: sheetBar.querySelector('[data-lfr-count]'),
+            progress: sheetBar.querySelector('[data-lfr-progress]'),
+          },
+          (row) => {
+            // Another chapter: the Reader's own hop, through a trigger inside
+            // the sheet — then the section, once that chapter is in.
+            pending = isHead(row) ? null : row.slug;
+            hop.dataset.read = `lab-piece~${row.ch}`;
+            hop.click();
+          },
+        );
+        anchors(sheetCtl, dialog);
+        metaLink(inner.querySelector('article'), () => bar.open());
+        if (pending) {
+          const s = pending;
+          pending = null;
+          const ctl = sheetCtl;
+          requestAnimationFrame(() => ctl.goToSlug(s, true));
+        }
+      };
+      const mo = new MutationObserver(rebuild);
+      mo.observe(inner, { childList: true });
+      page.cleanup(() => {
+        mo.disconnect();
+        sheetCtl?.destroy();
+      });
+      if (inner.querySelector('.reading')) rebuild();
+    }
+
+    // ── Open on the sheet, when that is the surface being judged.
+    if (data.surface === 'sheet') {
+      requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('[data-lfr-opensheet]')?.click());
+    }
+  });
+</script>

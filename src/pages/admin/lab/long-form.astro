@@ -54,13 +54,17 @@
            (`_long-form/samples.ts`). The status line says so, Copy as
            Markdown is how words leave, and closing the tab with edits asks
            first.
-    NOT  · the tabs, Publish… and ⋯. Drawn so the command row is its real
-           width, and inert.
+    NOT  · the tabs and ⋯. Drawn so the command row is its real width, and
+           inert. Publish… opens ONE setting — how readers get the piece —
+           and nothing else of the real dialog (see `data-lf-publish`).
 */
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import EditorToolbar from '../../../components/admin/EditorToolbar.astro';
 import LinkDialog from '../../../components/admin/LinkDialog.astro';
 import { Icon } from 'astro-icon/components';
+// The outline's tree, shared with the reading bench (/lab/long-form): a reader
+// and a writer meet one outline, so it is one stylesheet.
+import '../../lab/_long-form/outline.css';
 import { BLANK, bookPiece, controlPiece, defaultPiece, listPieces, type LabPiece } from '../../lab/_long-form/samples';
 
 if (import.meta.env.PROD) return Astro.redirect('/', 302);
@@ -147,6 +151,23 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
           </select>
         </label>
         <span class="lf-readout" data-lf-readout></span>
+        {
+          /* READ IT ↗ — the loop between the two benches. Your text, as it
+            stands in this tab, rendered by the reading bench in a tab of its
+            own: a POST of the Markdown, rendered there and forgotten. ⚠ A NEW
+            TAB, NOT THIS ONE: leaving this page would throw your unsaved
+            edits away, and they are nowhere else. Pressing it again
+            refreshes that same tab (`target` is a name, not `_blank`). */
+        }
+        <button type="button" class="lf-btn" data-lf-read title="Read this text on the public page, in another tab"
+          >Read it ↗</button
+        >
+        <form method="post" action="/lab/long-form" target="lf-read" hidden data-astro-reload data-lf-readform>
+          <input type="hidden" name="piece" />
+          <input type="hidden" name="title" />
+          <input type="hidden" name="body" />
+          <input type="hidden" name="book" />
+        </form>
         <button type="button" class="lf-btn" data-lf-copy>Copy as Markdown</button>
         <button type="button" class="lf-btn" data-lf-close title="Close the sheet to read what this lab is for"
           >About this lab ↓</button
@@ -186,9 +207,53 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
             <span id="ws-count" class="text-whisper whitespace-nowrap tabular-nums" data-lf-words></span>
             <span id="ws-status-text" data-lf-status>Lab · nothing saves</span>
           </div>
-          <button type="button" class="btn btn-primary btn-sm normal-case" aria-disabled="true" title="Not in the lab">
-            Publish…
-          </button>
+          {
+            /* HOW READERS GET THE PIECE — one page, or a chapter per page.
+              Michael, 2026-12-04: *"we also likely should from the backend,
+              choose for the public frontend whether it's chapter view or
+              whole scroll."* So it is the AUTHOR's choice, per piece, and
+              unlike the editor's own Whole / One chapter (per device, for
+              the writer) it changes what every reader sees.
+
+              ⚠ UNDER PUBLISH…, which is the bench's proposal for where it
+              ships: it is a decision about how the piece is PUBLISHED, made
+              at the moment you are already deciding that, by the person who
+              makes it. The rest of the real dialog is not here. In the lab
+              the choice lives in this browser (it would be a column on the
+              piece), and "Read it ↗" carries it to the reading bench. */
+          }
+          <div class="lf-publish">
+            <button
+              type="button"
+              class="btn btn-primary btn-sm normal-case"
+              data-lf-publish
+              aria-expanded="false"
+              aria-controls="lf-publish-pop"
+            >
+              Publish…
+            </button>
+            <div
+              id="lf-publish-pop"
+              class="lf-publish-pop"
+              hidden
+              role="dialog"
+              aria-label="How readers get this piece"
+            >
+              <p class="lf-pp-title">Readers get</p>
+              <label class="lf-pp-opt">
+                <input type="radio" name="lf-format" value="whole" checked />
+                <span><b>One page</b> — the whole piece, scrolled</span>
+              </label>
+              <label class="lf-pp-opt">
+                <input type="radio" name="lf-format" value="chapters" />
+                <span><b>A chapter per page</b> — with Previous and Next</span>
+              </label>
+              <p class="lf-pp-note" data-lf-pp-note></p>
+              <p class="lf-pp-lab">
+                LAB · only this one setting of the Publish dialog is here, and it is kept in this browser.
+              </p>
+            </div>
+          </div>
           <button
             type="button"
             class="btn btn-ghost btn-sm"
@@ -369,6 +434,60 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   .lf-readout {
     color: var(--text-whisper);
     font-variant-numeric: tabular-nums;
+  }
+  .lf-publish {
+    position: relative;
+  }
+  .lf-publish-pop {
+    position: absolute;
+    z-index: 40;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    width: 19rem;
+    padding: 0.9rem 1rem;
+    background: var(--color-base-100);
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    box-shadow: 0 16px 40px -16px rgb(0 0 0 / 0.45);
+    font-family: var(--font-sans);
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
+  .lf-publish-pop[hidden] {
+    display: none;
+  }
+  .lf-pp-title {
+    margin-bottom: 0.5rem;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-whisper);
+  }
+  .lf-pp-opt {
+    display: flex;
+    gap: 0.55rem;
+    align-items: baseline;
+    padding: 0.3rem 0;
+    cursor: pointer;
+  }
+  .lf-pp-opt b {
+    font-weight: 500;
+    color: var(--color-base-content);
+  }
+  .lf-pp-opt:has(input:disabled) {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .lf-pp-note:not(:empty) {
+    margin-top: 0.4rem;
+    color: var(--text-faint);
+  }
+  .lf-pp-lab {
+    margin-top: 0.75rem;
+    padding-top: 0.6rem;
+    border-top: 1px dashed color-mix(in oklab, var(--color-warning) 50%, transparent);
+    font-size: 0.7rem;
+    color: var(--text-whisper);
   }
   .lf-btn {
     color: var(--text-muted);
@@ -593,85 +712,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     scrollbar-width: thin;
   }
 
-  /* ── The tree ─────────────────────────────────────────────────────────────── */
-  .lf-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  .lf-row {
-    display: flex;
-    align-items: flex-start;
-    padding-left: calc(var(--depth, 0) * 0.9rem);
-  }
-  .lf-row[hidden] {
-    display: none;
-  }
-  .lf-rail[data-flat] .lf-twist-gap {
-    /* Nothing in the list can open, so nothing needs room for a triangle. */
-    display: none;
-  }
-  .lf-twist,
-  .lf-twist-gap {
-    flex: 0 0 1.25rem;
-    height: 1.6rem;
-  }
-  .lf-twist {
-    display: grid;
-    place-items: center;
-    border-radius: var(--radius-field);
-    color: var(--text-whisper);
-  }
-  .lf-twist::before {
-    content: '';
-    width: 0.38rem;
-    height: 0.38rem;
-    border-right: 1.5px solid currentColor;
-    border-bottom: 1.5px solid currentColor;
-    transform: rotate(-45deg);
-    transition: transform 120ms ease;
-  }
-  .lf-twist[aria-expanded='true']::before {
-    transform: rotate(45deg) translate(-1px, -1px);
-  }
-  .lf-twist:hover {
-    color: var(--color-base-content);
-    background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
-  }
-  .lf-item {
-    flex: 1;
-    min-width: 0;
-    padding: 0.28rem 0.5rem;
-    text-align: left;
-    font-size: 0.8rem;
-    line-height: 1.35;
-    color: var(--text-muted);
-    border-left: 2px solid transparent;
-    border-radius: 0 var(--radius-field) var(--radius-field) 0;
-  }
-  /* The top level reads as the chapter list it usually is. */
-  .lf-row[style*='--depth: 0'] > .lf-item {
-    color: var(--color-base-content);
-  }
-  /* Two lines, then an ellipsis; the full heading is on the title attribute.
-     ⚠ ON THE SPAN, NOT THE BUTTON: clamping the padded button let the top of
-     a third line show through its bottom padding. */
-  .lf-item-text {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .lf-item:hover {
-    background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
-    color: var(--color-base-content);
-  }
-  .lf-item[aria-current] {
-    border-left-color: var(--color-primary);
-    color: var(--color-base-content);
-    background: color-mix(in oklab, var(--color-primary) 8%, transparent);
-  }
-
   /* ── Find: results in place of the tree ──────────────────────────────────── */
   .lf-rail[data-mode='find'] .lf-list,
   .lf-rail[data-mode='find'] .lf-tools-outline,
@@ -784,21 +824,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
        clear `keepCaretClear`'s margin (1.5 caret-heights, ~45px for an H3) or
        the helper nudges the page the moment it lands. See `jumpTo`. */
     scroll-margin-top: 3.5rem;
-  }
-  .lf-flash {
-    position: absolute;
-    pointer-events: none;
-    border-radius: var(--radius-box);
-    background: color-mix(in oklab, var(--color-primary) 16%, transparent);
-    animation: lf-flash 1.1s ease-out forwards;
-  }
-  @keyframes lf-flash {
-    from {
-      opacity: 1;
-    }
-    to {
-      opacity: 0;
-    }
   }
 </style>
 
@@ -1499,19 +1524,86 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       u.searchParams.set('piece', sel.value);
       location.assign(u);
     });
+    /** The whole piece in either view: in the chapter view, the chapters joined back — in memory. */
+    function wholeMarkdown(): string {
+      if (view !== 'chapter') return handle.getMarkdown();
+      parts[active].doc = editor.state.doc;
+      const ser = (editor.storage as unknown as { markdown: { serializer: { serialize: (n: unknown) => string } } })
+        .markdown.serializer;
+      return ser.serialize(join(parts));
+    }
+    // ── Publish…: how readers get the piece ─────────────────────────────────
+    const pubBtn = $<HTMLButtonElement>('[data-lf-publish]');
+    const pubPop = $<HTMLElement>('#lf-publish-pop');
+    const pubNote = $<HTMLElement>('[data-lf-pp-note]');
+    const formatKey = `lf-format:${data.key}`;
+    const radios = [...pubPop.querySelectorAll<HTMLInputElement>('input[name="lf-format"]')];
+    function readerFormat(): 'whole' | 'chapters' {
+      return radios.find((r) => r.checked)?.value === 'chapters' ? 'chapters' : 'whole';
+    }
+    /** A chapter per page needs chapters: two or more top-level headings. */
+    function formatAvailable(): boolean {
+      return view === 'chapter' || entries.filter((e) => e.depth === 0 && !e.key.endsWith('|opening')).length >= 2;
+    }
+    try {
+      if (localStorage.getItem(formatKey) === 'chapters') radios.forEach((r) => (r.checked = r.value === 'chapters'));
+    } catch {
+      // Storage blocked: the setting still works for this visit.
+    }
+    radios.forEach((r) =>
+      r.addEventListener('change', () => {
+        try {
+          if (readerFormat() === 'chapters') localStorage.setItem(formatKey, 'chapters');
+          else localStorage.removeItem(formatKey);
+        } catch {
+          // As above.
+        }
+      }),
+    );
+    function openPub() {
+      const ok = formatAvailable();
+      radios.forEach((r) => (r.disabled = !ok));
+      pubNote.textContent = ok
+        ? ''
+        : 'Needs two or more top-level headings — until then this piece is one page either way.';
+      pubPop.hidden = false;
+      pubBtn.setAttribute('aria-expanded', 'true');
+      (radios.find((r) => r.checked) ?? radios[0]).focus();
+    }
+    function hidePub(refocus = false) {
+      if (pubPop.hidden) return;
+      pubPop.hidden = true;
+      pubBtn.setAttribute('aria-expanded', 'false');
+      if (refocus) pubBtn.focus();
+    }
+    pubBtn.addEventListener('click', () => (pubPop.hidden ? openPub() : hidePub()));
+    d.addEventListener('pointerdown', (e) => {
+      if (!pubPop.hidden && !pubPop.contains(e.target as Node) && !pubBtn.contains(e.target as Node)) hidePub();
+    });
+    d.addEventListener('keydown', (e) => {
+      // Escape closes the popover and only the popover — the same two halves
+      // as the find field's Escape (see there for `swallowCancel`).
+      if (e.key !== 'Escape' || pubPop.hidden) return;
+      e.preventDefault();
+      hidePub(true);
+      swallowCancel = true;
+      setTimeout(() => (swallowCancel = false));
+    });
+
+    $<HTMLButtonElement>('[data-lf-read]').addEventListener('click', () => {
+      const f = $<HTMLFormElement>('[data-lf-readform]');
+      (f.elements.namedItem('piece') as HTMLInputElement).value = data.key;
+      (f.elements.namedItem('title') as HTMLInputElement).value = $<HTMLInputElement>(
+        '#ws-panel-doc input[name="title"]',
+      ).value;
+      (f.elements.namedItem('body') as HTMLInputElement).value = wholeMarkdown();
+      (f.elements.namedItem('book') as HTMLInputElement).value = formatAvailable() ? readerFormat() : 'whole';
+      f.submit();
+    });
     $<HTMLButtonElement>('[data-lf-copy]').addEventListener('click', async (e) => {
       const b = e.currentTarget as HTMLButtonElement;
       try {
-        // The whole piece in either view: in the chapter view, the chapters
-        // joined back — in memory, as everywhere else in this lab.
-        let md = handle.getMarkdown();
-        if (view === 'chapter') {
-          parts[active].doc = editor.state.doc;
-          const ser = (editor.storage as unknown as { markdown: { serializer: { serialize: (n: unknown) => string } } })
-            .markdown.serializer;
-          md = ser.serialize(join(parts));
-        }
-        await navigator.clipboard.writeText(md);
+        await navigator.clipboard.writeText(wholeMarkdown());
         b.textContent = 'Copied';
       } catch {
         b.textContent = 'Copy failed';

@@ -18,6 +18,8 @@ type DB = ReturnType<typeof createSupabaseServerClient>;
 export interface LabPiece {
   /** A fragment id, or one of the generated samples' keys. */
   key: string;
+  /** A real piece's slug — what the reading bench loads it by. Absent on a generated sample. */
+  slug?: string;
   title: string;
   body: string;
   /** `draft` / `published` / `note` for a real piece; `sample` for a generated one. */
@@ -44,7 +46,7 @@ export function countHeadings(md: string): number {
 export async function listPieces(supabase: DB): Promise<LabPiece[]> {
   const { data, error } = await supabase
     .from('fragments')
-    .select('id, title, status, body')
+    .select('id, slug, title, status, body')
     .eq('type', 'writing')
     .is('deleted_at', null)
     .order('updated_at', { ascending: false });
@@ -53,6 +55,7 @@ export async function listPieces(supabase: DB): Promise<LabPiece[]> {
     const body = r.body ?? '';
     return {
       key: r.id,
+      slug: r.slug,
       title: (r.title ?? '').trim() || 'Untitled',
       body,
       status: r.status,

@@ -140,6 +140,7 @@ export function posAtReadingLine(editor: Editor, scroller: HTMLElement): number 
 // ── Moving ───────────────────────────────────────────────────────────────────
 
 let glideId = 0;
+const authored = new WeakMap<HTMLElement, string>();
 
 /**
  * Scroll `scroller` to `target`, in under 300ms however far it is.
@@ -168,8 +169,26 @@ export function glide(scroller: HTMLElement, target: number): Promise<boolean> {
   const id = ++glideId;
   const from = scroller.scrollTop;
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /*
+    ⚠ `scroll-behavior` OFF FOR THE DURATION. On the reading side the scroller
+    is often the PAGE, and app.css gives `html` `scroll-behavior: smooth` — so
+    every `scrollTop =` below would start a browser smooth-scroll of its own,
+    the teleport would glide, and the per-frame steps would fight each other.
+    Restored when the glide ends, however it ends.
+  */
+  // The ORIGINAL value is kept once per scroller, and only the newest glide
+  // puts it back: a glide overtaken mid-flight must not restore `smooth`
+  // under the one that replaced it.
+  if (!authored.has(scroller)) authored.set(scroller, scroller.style.scrollBehavior);
+  scroller.style.scrollBehavior = 'auto';
+  const restore = () => {
+    if (id !== glideId) return;
+    scroller.style.scrollBehavior = authored.get(scroller) ?? '';
+    authored.delete(scroller);
+  };
   if (reduce || Math.abs(target - from) < 2) {
     scroller.scrollTop = target;
+    restore();
     return Promise.resolve(true);
   }
   const screen = scroller.clientHeight;
@@ -188,6 +207,7 @@ export function glide(scroller: HTMLElement, target: number): Promise<boolean> {
     evs.forEach((ev) => scroller.addEventListener(ev, take, { passive: true }));
     const end = (arrived: boolean) => {
       evs.forEach((ev) => scroller.removeEventListener(ev, take));
+      restore();
       resolve(arrived);
     };
     const t0 = performance.now();
@@ -263,7 +283,7 @@ export async function jumpTo(editor: Editor, entry: Entry, scroller: HTMLElement
  * the heading, because the heading is ProseMirror's node and a class added to
  * it from outside is ProseMirror's to remove.
  */
-function flash(el: HTMLElement): void {
+export function flash(el: HTMLElement): void {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const host = el.closest<HTMLElement>('[data-lf-flashhost]');
   if (!host) return;

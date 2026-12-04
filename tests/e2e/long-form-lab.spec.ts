@@ -391,6 +391,32 @@ test.describe('the long-form lab', () => {
     });
   });
 
+  test('Publish… sets how readers get the piece, and Read it carries it to the reading side', async ({
+    page,
+    context,
+  }) => {
+    // Michael: "from the backend, choose for the public frontend whether it's
+    // chapter view or whole scroll."
+    let sheet = await open(page, '?piece=blank');
+    await sheet.locator('[data-lf-publish]').click();
+    await expect(sheet.locator('input[name="lf-format"][value="chapters"]')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(sheet.locator('#lf-publish-pop')).toBeHidden();
+    await expect(sheet).toHaveAttribute('open', '');
+
+    sheet = await open(page, '?piece=book');
+    await sheet.locator('[data-lf-publish]').click();
+    await sheet.locator('input[name="lf-format"][value="chapters"]').check();
+    const [read] = await Promise.all([context.waitForEvent('page'), sheet.locator('[data-lf-read]').click()]);
+    await read.waitForLoadState();
+    await expect(read.locator('[data-lfr-page] .reading > h2')).toHaveCount(1);
+    await expect(read.locator('select[name="book"]')).toHaveValue('chapters');
+    // Remembered for the piece (in this browser, standing in for a column).
+    sheet = await open(page, '?piece=book');
+    await sheet.locator('[data-lf-publish]').click();
+    await expect(sheet.locator('input[name="lf-format"][value="chapters"]')).toBeChecked();
+  });
+
   test('a heading typed into a blank piece brings the column in', async ({ page }) => {
     const sheet = await open(page, '?piece=blank');
     await expect(sheet.locator('.lf-rail')).toBeHidden();
