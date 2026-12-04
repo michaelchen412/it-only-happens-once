@@ -1,0 +1,897 @@
+---
+/*
+  /admin/lab/long-form — a LOCAL-ONLY bench (docs/plans/47), dev-gated below,
+  linked from nowhere. Step 1 of five: THE EDITOR'S OUTLINE.
+
+  THE QUESTION, Michael 2026-12-04: *"I have a bunch of headings within a
+  document… I want to be able to have something where the user can jump to
+  different sections within a piece. Currently, that functionality doesn't
+  exist, and the headers are only just for displaying and formatting titles
+  differently… right now I'm writing a manifesto for practical empathy, and
+  it's a somewhat lengthy piece, and it's organized into different sections.
+  Currently, again, there's no way for me to jump from place to place, whether
+  I'm editing or I'm reading."*
+
+  And on how to answer it: *"I think all these questions are better answered by
+  prototyping… in the exact app, Chrome, and shell."* So this page is the
+  Observatory (AdminLayout) with the writing sheet open in it.
+
+  ⚠ WHY THIS LIVES UNDER /admin AND EVERY OTHER BENCH LIVES UNDER /lab. The
+  middleware loads AdminLayout's locals — `today`, `attention`, `hasRoster` —
+  only for admin paths, so the Observatory's frame cannot render anywhere else.
+  "The exact shell" was the brief; Michael approved the path.
+
+  ── WHAT IS REAL HERE, AND WHAT IS NOT ──────────────────────────────────────
+
+    REAL · the editor. `mountRichEditor` with the composer's options minus
+           images and proofread, the shipped `EditorToolbar`, `LinkDialog`.
+    REAL · the sheet's CSS. The markup reuses the sheet's ids (`#wsheet`,
+           `#ws-chrome`, `#ws-command-row`, `#ws-scroll`, …), so every
+           admin.css rule keyed on them applies here as it does there —
+           including the command row's measured widths, which is what decides
+           whether an Outline button fits.
+    REAL · the piece. Read live, with your session, from `fragments`.
+    NOT  · the save. ⚠ MICHAEL'S ONE CONDITION: *"as long as its not ACTUALLY
+           editing and saving the data in the db."* This is a COPY of the
+           sheet's frame, not `WritingSheet`, because that component's script
+           autosaves 1.2s after the first keystroke. Nothing in this lab
+           imports `astro:actions`; the only database call is one `select`
+           (`_long-form/samples.ts`). The status line says so, Copy as
+           Markdown is how words leave, and closing the tab with edits asks
+           first.
+    NOT  · the tabs, Publish… and ⋯. Drawn so the command row is its real
+           width — the On demand variant puts a button IN that row, and the
+           row is measured territory (admin.md §5) — and inert.
+
+  ⚠ ONE SOURCE, FOUR RENDERS — the /lab/chrome rule. One sheet, one editor, one
+  rail; a variant is `data-v` on the dialog plus a few rules. No variant can be
+  a prettier copy of another, and `Today` is the control, not a candidate.
+*/
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import EditorToolbar from '../../../components/admin/EditorToolbar.astro';
+import LinkDialog from '../../../components/admin/LinkDialog.astro';
+import { BLANK, bookPiece, controlPiece, defaultPiece, listPieces, type LabPiece } from '../../lab/_long-form/samples';
+
+if (import.meta.env.PROD) return Astro.redirect('/', 302);
+
+const pieces = await listPieces(Astro.locals.supabase);
+const structured = defaultPiece(pieces);
+const control = controlPiece(pieces);
+const book = bookPiece();
+
+const want = Astro.url.searchParams.get('piece');
+const piece: LabPiece =
+  (want === 'book' && book) ||
+  (want === 'blank' && BLANK) ||
+  (want === 'control' && control) ||
+  pieces.find((p) => p.key === want) ||
+  structured ||
+  book;
+
+/** The four propositions for W1 — where the outline lives while you write. */
+const VARIANTS = [
+  { key: 'today', label: 'Today', claim: 'No outline. What ships.' },
+  { key: 'margin', label: 'Margin', claim: 'Always there, in the sheet’s empty left margin.' },
+  { key: 'demand', label: 'On demand', claim: 'A button in the command row, or ⌥⌘O / Ctrl+Alt+O.' },
+  { key: 'wide', label: 'Wide', claim: 'The sheet widens and the outline gets its own column.' },
+] as const;
+
+const LEVELS = [
+  { key: 'top', label: 'Top level' },
+  { key: 'headings', label: 'All headings' },
+  { key: 'leads', label: 'Headings + bold leads' },
+] as const;
+
+const FOLLOWS = [
+  { key: 'caret', label: 'the caret' },
+  { key: 'scroll', label: 'the scroll' },
+  { key: 'last', label: 'whichever moved last' },
+] as const;
+
+const pick = <T extends readonly { key: string }[]>(list: T, v: string | null, d: T[number]['key']) =>
+  list.some((x) => x.key === v) ? (v as T[number]['key']) : d;
+const v = pick(VARIANTS, Astro.url.searchParams.get('v'), 'margin');
+const levels = pick(LEVELS, Astro.url.searchParams.get('levels'), 'leads');
+const follow = pick(FOLLOWS, Astro.url.searchParams.get('follow'), 'last');
+
+// `<` escaped so a body containing `</script>` cannot end the data block early.
+const data = JSON.stringify({ key: piece.key, title: piece.title, body: piece.body }).replace(/</g, '\\u003c');
+
+const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
+---
+
+<AdminLayout title="Long-form lab" active="fragments">
+  <div class="lf-page mx-auto max-w-3xl px-6 py-8">
+    <h1 class="font-display text-3xl font-light">Long-form lab · the editor’s outline</h1>
+    <p>
+      The writing sheet, opened over the Observatory, with an outline of the piece you are editing. Switch where the
+      outline lives in the dashed <b>LAB</b> strip at the top of the sheet. Write, add a heading, click around.
+    </p>
+    <p>
+      <b>Nothing saves.</b> The piece is read from the database when this page loads and never written back. Edits live only
+      in this tab — use <b>Copy as Markdown</b> if you write something worth keeping.
+    </p>
+    <p class="lf-quiet">
+      <b>Real:</b> the editor, the toolbar, the sheet’s CSS, your piece. <b>Not:</b> saving, and the tabs, Publish… and ⋯,
+      which are drawn so the command row is its real width and do nothing.
+    </p>
+    <p class="lf-quiet">
+      <b>Already found:</b> the manifesto has no H2 — its six sections are H3, so the outline starts at whatever level a piece
+      actually uses. Inside each section the real structure is paragraphs that open with a bold claim (about sixty), which
+      is why “Headings + bold leads” exists.
+    </p>
+    <button type="button" class="btn btn-primary btn-sm mt-4 normal-case" data-lf-open>Open the sheet</button>
+  </div>
+
+  <dialog
+    id="wsheet"
+    class="lf drawer-dialog w-full max-w-5xl"
+    aria-labelledby="ws-heading"
+    data-v={v}
+    data-levels={levels}
+    data-follow={follow}
+  >
+    <div class="flex h-full flex-col">
+      {
+        /* The LAB strip. Inside the dialog because the sheet is modal and lives
+          in the top layer — a control bar on the page behind it could not be
+          clicked while the sheet is open, which is the only time it matters.
+          Dashed and tinted so it can never be mistaken for the sheet's own
+          chrome when judging how much chrome there is. */
+      }
+      <div class="lf-strip shrink-0">
+        <span class="lf-tag">LAB</span>
+        <label class="lf-field">
+          <span>Piece</span>
+          <select data-lf-piece>
+            {
+              structured && (
+                <option value={structured.key} selected={piece.key === structured.key}>
+                  {structured.title} — most structured ({structured.headings} headings)
+                </option>
+              )
+            }
+            {
+              control && (
+                <option value="control" selected={piece.key === control.key}>
+                  Control: {control.title} (no headings)
+                </option>
+              )
+            }
+            <option value="book" selected={piece.key === 'book'}>Book: ~60k words of generated filler</option>
+            <option value="blank" selected={piece.key === 'blank'}>Blank</option>
+            <optgroup label="Any piece">
+              {
+                pieces.map((p) => (
+                  <option value={p.key} selected={piece.key === p.key && p !== structured && p !== control}>
+                    {p.title} · {statusWord(p.status)} · {p.headings} headings
+                  </option>
+                ))
+              }
+            </optgroup>
+          </select>
+        </label>
+        <div class="lf-seg" role="group" aria-label="Where the outline lives" data-lf-group="v">
+          {
+            VARIANTS.map((x) => (
+              <button type="button" data-val={x.key} aria-pressed={x.key === v ? 'true' : 'false'} title={x.claim}>
+                {x.label}
+              </button>
+            ))
+          }
+        </div>
+        <div class="lf-seg" role="group" aria-label="What the outline shows" data-lf-group="levels">
+          {
+            LEVELS.map((x) => (
+              <button type="button" data-val={x.key} aria-pressed={x.key === levels ? 'true' : 'false'}>
+                {x.label}
+              </button>
+            ))
+          }
+        </div>
+        <label class="lf-field">
+          <span>Highlight follows</span>
+          <select data-lf-follow>
+            {
+              FOLLOWS.map((x) => (
+                <option value={x.key} selected={x.key === follow}>
+                  {x.label}
+                </option>
+              ))
+            }
+          </select>
+        </label>
+        <span class="lf-readout" data-lf-readout></span>
+        <button type="button" class="lf-btn" data-lf-copy>Copy as Markdown</button>
+        <button type="button" class="lf-btn" data-lf-close title="Close the sheet to read what this lab is for"
+          >About this lab ↓</button
+        >
+      </div>
+      {piece.role && <p class="lf-role">{piece.role}</p>}
+
+      {/* ── The sheet's own chrome, a copy of WritingSheet's (see header). ── */}
+      <div id="ws-chrome" class="border-base-300/60 bg-base-100/95 shrink-0 border-b">
+        <div id="ws-command-row" class="flex items-center gap-3 px-6 py-2">
+          <span
+            id="ws-heading"
+            class="text-whisper flex shrink-0 items-center font-sans text-xs tracking-widest uppercase"
+          >
+            <span class="sr-only">writing</span>
+          </span>
+          {
+            /* ON DEMAND's button. It sits with "what am I looking at" — the
+              heading and the tabs — rather than with the status or the
+              primary, because an outline is a view of the piece, not an
+              action on it. Rendered in every variant and shown only in one,
+              so the row's width under the other three is the shipped width. */
+          }
+          <button
+            type="button"
+            class="lf-outline-btn btn btn-ghost btn-sm normal-case"
+            data-lf-pop-toggle
+            aria-expanded="false"
+            aria-controls="lf-pop"
+            title="Outline (⌥⌘O / Ctrl+Alt+O)"
+          >
+            Outline <span class="lf-outline-count" data-lf-count></span>
+          </button>
+          <div id="ws-tabs" class="admin-tabs ml-2 border-b-0" role="tablist" aria-label="Editor sections">
+            <button type="button" role="tab" class="admin-tab" aria-selected="true">Writing</button>
+            <button
+              type="button"
+              role="tab"
+              class="admin-tab"
+              aria-selected="false"
+              aria-disabled="true"
+              title="Not in the lab">Constellations</button
+            >
+            <button
+              type="button"
+              role="tab"
+              class="admin-tab"
+              aria-selected="false"
+              aria-disabled="true"
+              title="Not in the lab">Music</button
+            >
+          </div>
+          <div id="ws-status" class="text-whisper ml-auto flex items-center gap-2 font-sans text-xs" aria-live="polite">
+            <span id="ws-count" class="text-whisper whitespace-nowrap tabular-nums" data-lf-words></span>
+            <span id="ws-status-text" data-lf-status>Lab · nothing saves</span>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm normal-case" aria-disabled="true" title="Not in the lab">
+            Publish…
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            aria-disabled="true"
+            title="Not in the lab"
+            aria-label="More"
+          >
+            ⋯
+          </button>
+        </div>
+      </div>
+      <div id="ws-toolbar" class="border-base-300 bg-base-100/95 shrink-0 border-b">
+        <EditorToolbar class="px-6 py-1.5" />
+      </div>
+
+      <div id="ws-scroll" class="grow overflow-y-auto overscroll-contain" data-lf-scroller>
+        <div class="lf-grid">
+          {
+            /* THE RAIL — Margin and Wide. One element for both: Margin lets it
+              sit in the ~11rem the 42rem measure leaves free inside a 64rem
+              sheet; Wide widens the sheet and gives it a real column. Sticky
+              inside the document's own scroller, so it stays put while the
+              piece moves under it. */
+          }
+          <nav class="lf-rail" aria-label="Outline" data-lf-scrollbox>
+            <ol class="lf-list" data-lf-rail></ol>
+          </nav>
+          <div id="ws-panel-doc" class="mx-auto w-full max-w-2xl px-6 pt-10 pb-24">
+            <input
+              name="title"
+              placeholder="Title"
+              aria-label="Title"
+              value={piece.title}
+              class="font-display placeholder:text-base-content/25 w-full border-none bg-transparent text-4xl font-light outline-none"
+            />
+            <div id="ws-editor" class="reading mt-6 min-h-96"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {
+      /* ON DEMAND's panel. Filterable, because sixty bold leads is a list you
+        search rather than scan — the "go to symbol" shape an editor for code
+        settled on years ago. Inside the dialog so it shares its top layer. */
+    }
+    <div id="lf-pop" class="lf-pop" hidden role="dialog" aria-label="Outline">
+      <input type="text" class="lf-pop-filter" placeholder="Jump to…" aria-label="Filter the outline" data-lf-filter />
+      <div class="lf-pop-scroll" data-lf-scrollbox>
+        <ol class="lf-list" data-lf-poplist></ol>
+      </div>
+    </div>
+  </dialog>
+  <LinkDialog id="lf-link-dialog" />
+  <script is:inline type="application/json" id="lf-data" set:html={data} />
+</AdminLayout>
+
+<style is:global>
+  /* ⚠ `is:global`, SCOPED BY HAND under `.lf` / `.lf-page`: TipTap builds its
+     surface at runtime, and a node created after the build carries no scope
+     attribute (the /lab/notes lesson). */
+  .lf-page p {
+    max-width: 46rem;
+    margin-top: 0.75rem;
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.6;
+    color: var(--text-muted);
+  }
+  .lf-page .lf-quiet {
+    color: var(--text-faint);
+  }
+
+  /* ── The LAB strip ─────────────────────────────────────────────────────── */
+  .lf-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.9rem;
+    padding: 0.5rem 1.5rem;
+    border-bottom: 1px dashed color-mix(in oklab, var(--color-warning) 60%, transparent);
+    background: color-mix(in oklab, var(--color-warning) 7%, var(--color-base-100));
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+  }
+  .lf-tag {
+    padding: 0.05rem 0.4rem;
+    border: 1px solid color-mix(in oklab, var(--color-warning) 70%, transparent);
+    border-radius: 0.25rem;
+    letter-spacing: 0.08em;
+    color: var(--color-warning);
+  }
+  .lf-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--text-whisper);
+  }
+  .lf-field select {
+    max-width: 16rem;
+    padding: 0.15rem 0.3rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+  }
+  .lf-seg {
+    display: inline-flex;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    overflow: hidden;
+  }
+  .lf-seg button {
+    padding: 0.2rem 0.55rem;
+    color: var(--text-muted);
+  }
+  .lf-seg button + button {
+    border-left: 1px solid var(--color-base-300);
+  }
+  .lf-seg button[aria-pressed='true'] {
+    background: color-mix(in oklab, var(--color-primary) 16%, transparent);
+    color: var(--color-base-content);
+  }
+  .lf-readout {
+    color: var(--text-whisper);
+    font-variant-numeric: tabular-nums;
+  }
+  .lf-btn {
+    color: var(--text-muted);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .lf-btn:first-of-type {
+    margin-left: auto;
+  }
+  .lf-role {
+    padding: 0.35rem 1.5rem;
+    font-family: var(--font-sans);
+    font-size: 0.72rem;
+    color: var(--text-whisper);
+    background: color-mix(in oklab, var(--color-warning) 4%, var(--color-base-100));
+  }
+
+  /* ── The variants ──────────────────────────────────────────────────────────
+     The whole delta between them is here: which element shows, and how wide
+     the sheet is. */
+  .lf-grid {
+    display: grid;
+    /* Margin columns either side of the measure — the doc stays exactly where
+       `mx-auto max-w-2xl` put it in the shipped sheet. */
+    grid-template-columns: minmax(0, 1fr) minmax(0, 42rem) minmax(0, 1fr);
+  }
+  .lf-grid > #ws-panel-doc {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .lf-rail {
+    display: none;
+    grid-column: 1;
+    grid-row: 1;
+    position: sticky;
+    top: 0;
+    align-self: start;
+    max-height: var(--lf-h, 70vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2.6rem 0.5rem 2rem 1.25rem;
+    scrollbar-width: thin;
+  }
+  .lf[data-v='margin'] .lf-rail,
+  .lf[data-v='wide'] .lf-rail {
+    display: block;
+  }
+  .lf[data-outline='none'] .lf-rail {
+    visibility: hidden;
+  }
+  /* WIDE: 80rem instead of 64rem, and the rail is a column with an edge. */
+  #wsheet.lf[data-v='wide'] {
+    max-width: 80rem;
+  }
+  .lf[data-v='wide'] .lf-grid {
+    grid-template-columns: 17rem minmax(0, 1fr);
+  }
+  .lf[data-v='wide'] .lf-rail {
+    padding: 2.6rem 1rem 2rem 1.5rem;
+    border-right: 1px solid var(--color-base-300);
+    min-height: var(--lf-h, 70vh);
+  }
+  .lf[data-v='wide'] .lf-grid > #ws-panel-doc {
+    grid-column: 2;
+  }
+  .lf-outline-btn {
+    display: none;
+  }
+  .lf[data-v='demand'] .lf-outline-btn {
+    display: inline-flex;
+  }
+  .lf-outline-count {
+    color: var(--text-whisper);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── The list, shared by the rail and the panel ──────────────────────────── */
+  .lf-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .lf-item {
+    display: block;
+    width: 100%;
+    padding: 0.28rem 0.5rem 0.28rem calc(0.5rem + var(--depth, 0) * 0.85rem);
+    text-align: left;
+    font-family: var(--font-sans);
+    font-size: 0.78rem;
+    line-height: 1.35;
+    color: var(--text-muted);
+    border-left: 2px solid transparent;
+    border-radius: 0 var(--radius-field) var(--radius-field) 0;
+  }
+  /* Two lines, then an ellipsis: a heading is a phrase, and a bold lead is a
+     sentence that would otherwise turn the rail into a second copy of the
+     piece. The full text is on the title attribute. ⚠ ON THE SPAN, NOT THE
+     BUTTON: clamping the padded button let the top of a third line show
+     through its bottom padding. */
+  .lf-item-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .lf-item[data-kind='lead'] {
+    font-size: 0.72rem;
+    color: var(--text-faint);
+  }
+  .lf-item:hover,
+  .lf-item[data-active] {
+    background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+    color: var(--color-base-content);
+  }
+  .lf-item[aria-current] {
+    border-left-color: var(--color-primary);
+    color: var(--color-base-content);
+  }
+
+  /* ── On demand's panel ────────────────────────────────────────────────────── */
+  .lf-pop {
+    position: absolute;
+    z-index: 30;
+    width: 24rem;
+    max-height: min(32rem, 70vh);
+    display: flex;
+    flex-direction: column;
+    background: var(--color-base-100);
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    box-shadow: 0 12px 32px -12px var(--shadow-color);
+  }
+  .lf-pop[hidden] {
+    display: none;
+  }
+  .lf-pop-filter {
+    margin: 0.6rem;
+    padding: 0.35rem 0.6rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background: transparent;
+    font-family: var(--font-sans);
+    font-size: 0.85rem;
+  }
+  .lf-pop-scroll {
+    position: relative;
+    overflow-y: auto;
+    padding: 0 0.4rem 0.6rem;
+  }
+
+  /* A jumped-to block lands a little below the scroller's top edge, not flush
+     against the toolbar's rule. */
+  .lf #ws-editor .tiptap-doc > * {
+    /* 3.5rem, not 1.5: the caret placed at the end of a jump must already
+       clear `keepCaretClear`'s margin (1.5 caret-heights, ~45px for an H3) or
+       the helper nudges the page the moment it lands. See `jumpTo`. */
+    scroll-margin-top: 3.5rem;
+  }
+</style>
+
+<script>
+  import type { Editor } from '@tiptap/core';
+  import { mountRichEditor } from '../../../scripts/rich-editor';
+  import { closeWithExit, openDialog } from '../../../scripts/dialog-close';
+  import { confirmDialog } from '../../../scripts/confirm-dialog';
+  import { onPage } from '../../../scripts/page';
+  import { countWords, minutesForWords } from '../../../lib/reading';
+  import {
+    entryAt,
+    entryAtScroll,
+    jumpTo,
+    markCurrent,
+    outlineOf,
+    renderOutline,
+    type Entry,
+    type Levels,
+  } from '../../lab/_long-form/outline';
+
+  /*
+    ⚠ `onPage`, because the Observatory navigates with the ClientRouter: a
+    page script runs ONCE per session, so a bench that bound itself at the top
+    level would be dead the second time you arrived (ADR 0043). The guard on
+    `#wsheet.lf` is what makes the boot a no-op on every other admin page.
+  */
+  onPage((page) => {
+    const found = document.querySelector<HTMLDialogElement>('#wsheet.lf');
+    const dataEl = document.getElementById('lf-data');
+    if (!found || !dataEl) return;
+    // Re-bound so the function declarations below (hoisted, so outside the
+    // narrowing above) see a dialog rather than a maybe-null.
+    const d: HTMLDialogElement = found;
+    const data = JSON.parse(dataEl.textContent || '{}') as { key: string; title: string; body: string };
+
+    const $ = <T extends Element>(sel: string) => d.querySelector<T>(sel)!;
+    const scroller = $<HTMLElement>('[data-lf-scroller]');
+    const rail = $<HTMLOListElement>('[data-lf-rail]');
+    const pop = $<HTMLElement>('#lf-pop');
+    const popList = $<HTMLOListElement>('[data-lf-poplist]');
+    const filter = $<HTMLInputElement>('[data-lf-filter]');
+    const popToggle = $<HTMLButtonElement>('[data-lf-pop-toggle]');
+    const status = $<HTMLElement>('[data-lf-status]');
+    const words = $<HTMLElement>('[data-lf-words]');
+    const readout = $<HTMLElement>('[data-lf-readout]');
+    const count = $<HTMLElement>('[data-lf-count]');
+
+    let entries: Entry[] = [];
+    let current = -1;
+    let dirty = false;
+    let jumping = false;
+    let swallowCancel = false;
+
+    const levels = () => d.dataset.levels as Levels;
+    const follow = () => d.dataset.follow as 'caret' | 'scroll' | 'last';
+
+    const handle = mountRichEditor({
+      editorEl: $<HTMLElement>('#ws-editor'),
+      toolbarRoot: $<HTMLElement>('#ws-toolbar'),
+      linkDialog: document.getElementById('lf-link-dialog') as HTMLDialogElement | null,
+      content: data.body,
+      placeholder: 'Start writing…',
+      ariaLabel: 'Body',
+      onChange: () => {
+        if (!dirty) {
+          dirty = true;
+          status.textContent = 'Lab · edited here, not saved';
+        }
+        schedule();
+      },
+    });
+    const editor: Editor = handle.editor;
+    page.cleanup(() => editor.destroy());
+
+    // ── Derive, draw, mark ──────────────────────────────────────────────────
+    let frame = 0;
+    function schedule() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(refresh);
+    }
+    function refresh() {
+      entries = outlineOf(editor.state.doc, levels());
+      renderOutline(rail, entries);
+      if (!pop.hidden) renderOutline(popList, entries, filter.value);
+      /*
+        ⚠ NO OUTLINE, NO RAIL — NOT EVEN A HINT. The first build said "No
+        headings yet. Add one with H2 or H3…" in the margin, and the control
+        essay showed why that is wrong: 58 of 59 published essays have no
+        headings, so the hint would sit beside nearly every piece you open, a
+        standing suggestion to add structure to writing that does not want any.
+        The rail arrives with the first heading; until then the margin is the
+        shipped margin. (ADR 0023's rule, applied to the editor: no control
+        where there is nowhere to go.)
+      */
+      d.dataset.outline = entries.length ? 'some' : 'none';
+      const headings = entries.filter((e) => e.kind === 'heading').length;
+      count.textContent = entries.length ? String(entries.length) : '';
+      const n = countWords(editor.getText());
+      words.textContent = `${n.toLocaleString()} words · ${minutesForWords(n)} min ·`;
+      readout.textContent = `${headings} headings · ${entries.length - headings} leads shown`;
+      if (follow() === 'scroll') current = entryAtScroll(editor, entries, scroller);
+      else current = entryAt(entries, editor.state.selection.from);
+      paint();
+    }
+    function paint() {
+      markCurrent(rail, current);
+      if (!pop.hidden) markCurrent(popList, current);
+    }
+
+    // ── Which section are you in ─────────────────────────────────────────────
+    /*
+      THREE ANSWERS, AND THE BENCH ASKS WHICH ONE IS RIGHT. The caret is where
+      you are WRITING; the scroll is where you are READING. In a long piece
+      those part company all the time — you scroll up to check a claim and the
+      caret stays put — so "the section you're in" genuinely has two meanings.
+      `last` lets whichever moved most recently decide.
+    */
+    editor.on('selectionUpdate', () => {
+      if (follow() === 'scroll' || jumping) return;
+      current = entryAt(entries, editor.state.selection.from);
+      paint();
+    });
+    let scrollFrame = 0;
+    scroller.addEventListener(
+      'scroll',
+      () => {
+        if (follow() === 'caret' || jumping) return;
+        cancelAnimationFrame(scrollFrame);
+        scrollFrame = requestAnimationFrame(() => {
+          current = entryAtScroll(editor, entries, scroller);
+          paint();
+        });
+      },
+      { passive: true },
+    );
+
+    // ── Jump ─────────────────────────────────────────────────────────────────
+    /*
+      ⚠ THE HIGHLIGHT IS PINNED DURING A SMOOTH SCROLL. Otherwise it races
+      through every section between here and there while the page glides, which
+      reads as the outline not knowing where you asked to go. Released on
+      `jumpTo` resolving, which is when the caret has landed.
+    */
+    function go(i: number) {
+      const e = entries[i];
+      if (!e) return;
+      jumping = true;
+      current = i;
+      paint();
+      void jumpTo(editor, e, scroller).then(() => {
+        jumping = false;
+      });
+    }
+    for (const list of [rail, popList]) {
+      list.addEventListener('click', (ev) => {
+        const b = (ev.target as Element).closest<HTMLElement>('.lf-item');
+        if (!b) return;
+        // The panel closes WITHOUT handing focus back: the jump places the
+        // caret itself once the glide ends, and refocusing the editor now would
+        // wake `keepCaretClear` mid-glide (see `jumpTo`).
+        if (list === popList) closePop(false);
+        go(Number(b.dataset.i));
+      });
+    }
+
+    // ── On demand ────────────────────────────────────────────────────────────
+    let active = -1; // keyboard cursor within the visible rows of the panel
+    function visibleRows() {
+      return [...popList.querySelectorAll<HTMLElement>('.lf-item')];
+    }
+    function setActive(n: number) {
+      const rows = visibleRows();
+      rows.forEach((r) => r.removeAttribute('data-active'));
+      active = rows.length ? Math.max(0, Math.min(n, rows.length - 1)) : -1;
+      if (active >= 0) rows[active].setAttribute('data-active', '');
+    }
+    function openPop() {
+      const box = popToggle.getBoundingClientRect();
+      const host = d.getBoundingClientRect();
+      pop.style.top = `${box.bottom - host.top + 6}px`;
+      pop.style.left = `${Math.max(12, box.left - host.left)}px`;
+      pop.hidden = false;
+      popToggle.setAttribute('aria-expanded', 'true');
+      filter.value = '';
+      renderOutline(popList, entries);
+      markCurrent(popList, current);
+      setActive(
+        Math.max(
+          0,
+          visibleRows().findIndex((r) => r.hasAttribute('aria-current')),
+        ),
+      );
+      filter.focus();
+    }
+    function closePop(refocus = true) {
+      if (pop.hidden) return;
+      pop.hidden = true;
+      popToggle.setAttribute('aria-expanded', 'false');
+      if (refocus) editor.commands.focus(undefined, { scrollIntoView: false });
+    }
+    popToggle.addEventListener('click', () => (pop.hidden ? openPop() : closePop()));
+    filter.addEventListener('input', () => {
+      renderOutline(popList, entries, filter.value);
+      markCurrent(popList, current);
+      setActive(0);
+    });
+    filter.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActive(active + (e.key === 'ArrowDown' ? 1 : -1));
+        const row = visibleRows()[active];
+        if (row) markCurrentScrollOnly(row);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const row = visibleRows()[active];
+        if (row) {
+          closePop(false);
+          go(Number(row.dataset.i));
+        }
+      } else if (e.key === 'Escape') {
+        /*
+        ⚠ ESCAPE CLOSES THE PANEL AND ONLY THE PANEL, and it needs two halves.
+        Escape on a modal dialog ALSO fires the dialog's `cancel`, after this
+        keydown — so closing the panel here leaves `cancel` looking at a closed
+        panel, and it shuts the whole sheet. `swallowCancel` tells it this
+        Escape is spent. It is cleared on the next task, because `cancel` does
+        not always come (a close watcher without user activation skips it), and
+        a flag left standing would eat the NEXT Escape — the one meant to close
+        the sheet. (The field was `type="search"` first, which clears itself on
+        Escape and fires no `cancel` at all — the panel simply stayed open.)
+        */
+        e.preventDefault();
+        closePop();
+        swallowCancel = true;
+        setTimeout(() => (swallowCancel = false));
+      }
+    });
+    function markCurrentScrollOnly(row: HTMLElement) {
+      const box = row.closest<HTMLElement>('[data-lf-scrollbox]');
+      if (!box) return;
+      if (row.offsetTop < box.scrollTop) box.scrollTop = row.offsetTop - 8;
+      else if (row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight)
+        box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight + 8;
+    }
+    d.addEventListener('pointerdown', (e) => {
+      const t = e.target as Node;
+      if (!pop.hidden && !pop.contains(t) && !popToggle.contains(t)) closePop(false);
+    });
+    d.addEventListener('keydown', (e) => {
+      // ⌥⌘O on a Mac, Ctrl+Alt+O elsewhere. `code`, not `key`: with Option
+      // held, a Mac reports `key` as "ø".
+      if (e.code === 'KeyO' && e.altKey && (e.metaKey || e.ctrlKey)) {
+        if (d.dataset.v !== 'demand') return;
+        e.preventDefault();
+        if (pop.hidden) openPop();
+        else closePop();
+      }
+    });
+
+    // ── The sheet ────────────────────────────────────────────────────────────
+    /*
+      The rail's max-height is the scroller's visible height, measured: a
+      sticky column taller than its viewport would scroll its own bottom out of
+      reach, and the chrome above it (LAB strip, command row, toolbar) has no
+      fixed height to subtract in CSS.
+    */
+    const ro = new ResizeObserver(() => d.style.setProperty('--lf-h', `${scroller.clientHeight}px`));
+    ro.observe(scroller);
+    page.cleanup(() => ro.disconnect());
+
+    d.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      if (swallowCancel) swallowCancel = false;
+      else if (!pop.hidden) closePop();
+      else void closeWithExit(d);
+    });
+    page.on(document, 'click', (e) => {
+      if ((e.target as Element).closest?.('[data-lf-open]')) openDialog(d);
+    });
+    $<HTMLButtonElement>('[data-lf-close]').addEventListener('click', () => void closeWithExit(d));
+
+    // ── The LAB strip ────────────────────────────────────────────────────────
+    /*
+      Variant state lives on the dialog and in the URL, so a reload — and the
+      piece picker, which IS a reload — keeps what you were judging.
+      `history.state` is passed through rather than null: the ClientRouter
+      drops null-state entries for good (Reader.astro learned this).
+    */
+    function remember() {
+      const u = new URL(location.href);
+      u.searchParams.set('v', d.dataset.v!);
+      u.searchParams.set('levels', d.dataset.levels!);
+      u.searchParams.set('follow', d.dataset.follow!);
+      history.replaceState(history.state, '', u);
+    }
+    d.querySelectorAll<HTMLElement>('[data-lf-group]').forEach((group) => {
+      group.addEventListener('click', (e) => {
+        const b = (e.target as Element).closest<HTMLButtonElement>('button[data-val]');
+        if (!b) return;
+        group.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        d.dataset[group.dataset.lfGroup!] = b.dataset.val!;
+        closePop(false);
+        remember();
+        schedule();
+      });
+    });
+    $<HTMLSelectElement>('[data-lf-follow]').addEventListener('change', (e) => {
+      d.dataset.follow = (e.target as HTMLSelectElement).value;
+      remember();
+      schedule();
+    });
+    const pieceSel = $<HTMLSelectElement>('[data-lf-piece]');
+    const pieceAtLoad = pieceSel.value;
+    pieceSel.addEventListener('change', async (e) => {
+      const sel = e.target as HTMLSelectElement;
+      if (
+        dirty &&
+        !(await confirmDialog({
+          title: 'Leave your lab edits?',
+          message: 'They were never saved anywhere — the lab does not write to the database.',
+          confirmLabel: 'Switch piece',
+          danger: true,
+        }))
+      ) {
+        sel.value = pieceAtLoad;
+        return;
+      }
+      dirty = false;
+      const u = new URL(location.href);
+      u.searchParams.set('piece', sel.value);
+      location.assign(u);
+    });
+    $<HTMLButtonElement>('[data-lf-copy]').addEventListener('click', async (e) => {
+      const b = e.currentTarget as HTMLButtonElement;
+      try {
+        await navigator.clipboard.writeText(handle.getMarkdown());
+        b.textContent = 'Copied';
+      } catch {
+        b.textContent = 'Copy failed';
+      }
+      setTimeout(() => (b.textContent = 'Copy as Markdown'), 1600);
+    });
+    page.on(window, 'beforeunload', (e) => {
+      if (dirty) e.preventDefault();
+    });
+
+    refresh();
+    openDialog(d);
+  });
+</script>
