@@ -327,7 +327,12 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
             {mode === 'chapters' && (
               <nav class="lfr-turn" aria-label="Chapters">
                 <button type="button" class="lfr-turn-btn" data-lfr-ch={ch - 1} hidden={ch === 0}>
-                  <span class="lfr-turn-dir">← Previous</span>
+                  <span class="lfr-turn-dir">
+                    <span class="lfr-turn-arrow" aria-hidden="true">
+                      ←
+                    </span>{' '}
+                    Previous
+                  </span>
                   <span class="lfr-turn-title">{b.parts[ch - 1]?.title}</span>
                 </button>
                 <button
@@ -336,7 +341,12 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                   data-lfr-ch={ch + 1}
                   hidden={ch === b.parts.length - 1}
                 >
-                  <span class="lfr-turn-dir">Next →</span>
+                  <span class="lfr-turn-dir">
+                    Next{' '}
+                    <span class="lfr-turn-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  </span>
                   <span class="lfr-turn-title">{b.parts[ch + 1]?.title}</span>
                 </button>
               </nav>
@@ -373,7 +383,12 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
               <PostArticle item={chapterItem(k)} />
               <nav class="lfr-turn" aria-label="Chapters">
                 <button type="button" class="lfr-turn-btn" data-read={sheetSlug(k - 1)} hidden={k === 0}>
-                  <span class="lfr-turn-dir">← Previous</span>
+                  <span class="lfr-turn-dir">
+                    <span class="lfr-turn-arrow" aria-hidden="true">
+                      ←
+                    </span>{' '}
+                    Previous
+                  </span>
                   <span class="lfr-turn-title">{b.parts[k - 1]?.title}</span>
                 </button>
                 <button
@@ -382,7 +397,12 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                   data-read={sheetSlug(k + 1)}
                   hidden={k === b.parts.length - 1}
                 >
-                  <span class="lfr-turn-dir">Next →</span>
+                  <span class="lfr-turn-dir">
+                    Next{' '}
+                    <span class="lfr-turn-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  </span>
                   <span class="lfr-turn-title">{b.parts[k + 1]?.title}</span>
                 </button>
               </nav>
@@ -787,6 +807,20 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--text-whisper);
+  }
+  /* The arrow leans the way you are about to go — the site's own gesture,
+     `.reader-back`'s (admin.css): the same distance, time and easing as the
+     "‹ The blog" beside it, so every way onward or back on this page moves
+     alike. (Michael, 2026-12-04.) */
+  .lfr-turn-arrow {
+    display: inline-block;
+    transition: translate 0.25s cubic-bezier(0.22, 0.8, 0.3, 1);
+  }
+  .lfr-turn-btn:is(:hover, :focus-visible) .lfr-turn-arrow {
+    translate: 0.2em 0;
+  }
+  .lfr-turn-btn:not(.lfr-turn-next):is(:hover, :focus-visible) .lfr-turn-arrow {
+    translate: -0.2em 0;
   }
   .lfr-turn-title {
     font-family: var(--font-display);
