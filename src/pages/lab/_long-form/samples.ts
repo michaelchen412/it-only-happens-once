@@ -222,6 +222,20 @@ export function bookPiece(): LabPiece {
       }
     }
   });
+  /*
+    Notes at the back, as a book has them — so the contents' way to the
+    citations (`END_MATTER` in book.ts) has something to reach before step 5
+    decides what citations really are. Placeholder sources, plainly so.
+  */
+  out.push('## Notes');
+  const notes: string[] = [];
+  for (let n = 1; n <= 36; n++) {
+    const kind = n % 3 === 0 ? 'interview' : n % 3 === 1 ? 'book' : 'essay';
+    notes.push(
+      `${n}. Placeholder source ${n}, *A ${kind[0].toUpperCase()}${kind.slice(1)} Cited in Chapter ${1 + Math.floor((n - 1) / 3)}*, p. ${10 + Math.floor(r() * 290)}.`,
+    );
+  }
+  out.push(notes.join('\n'));
   const body = out.join('\n\n');
   return {
     key: 'book',

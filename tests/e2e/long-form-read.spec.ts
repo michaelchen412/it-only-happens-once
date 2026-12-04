@@ -5,6 +5,10 @@
 // db"*, so the round trip writing bench → "Read it ↗" → reading bench must not
 // ATTEMPT a single action, and must render the text it was sent.
 //
+// The design under test (R1 in the page's header): ONE icon beside the read
+// time, nowhere else; on a desktop it opens a rail that stays and folds away,
+// on a phone a sheet from the left. The contents end with the notes.
+//
 // Runs as the admin so drafts render (the manifesto is one). Deleted with the lab.
 
 import { test, expect } from './fixtures';
@@ -17,22 +21,16 @@ async function open(page: Page, query = '') {
   await expect(page.locator('[data-lfr-page] .reading')).toBeVisible();
 }
 
-/**
- * How far below the visible top `el` sits, on the page: under the site bar, and
- * under the contents bar only when it is IN the page (sticky) — Quiet's is laid
- * over the page and hidden after a jump, exactly as the page's own `viewTop` says.
- */
+/** How far below the site bar `el` sits — the only chrome over the page now. */
 async function belowChrome(el: Locator) {
-  return el.evaluate((h) => {
-    const site = document.querySelector('.site-bar')!.getBoundingClientRect().bottom;
-    const bar = document.querySelector<HTMLElement>('.lfr-bar--page');
-    const cs = bar ? getComputedStyle(bar) : null;
-    const barH = bar && cs && cs.display !== 'none' && cs.position === 'sticky' ? bar.offsetHeight : 0;
-    return Math.round(h.getBoundingClientRect().top - site - barH);
-  });
+  return el.evaluate((h) =>
+    Math.round(h.getBoundingClientRect().top - document.querySelector('.site-bar')!.getBoundingClientRect().bottom),
+  );
 }
 
-const railItems = (page: Page) => page.locator('.lfr-rail--page .lf-item');
+const mark = (page: Page) => page.locator('[data-lfr-page] article > h1 + div .lfr-contents');
+const rail = (page: Page) => page.locator('.lfr-rail--page');
+const railItems = (page: Page) => rail(page).locator('.lf-item');
 
 test.describe('the long-form lab · reading', () => {
   test('the writing bench sends its text here, and nothing is ever written', async ({ page, context }) => {
@@ -50,120 +48,123 @@ test.describe('the long-form lab · reading', () => {
     const [read] = await Promise.all([context.waitForEvent('page'), sheet.locator('[data-lf-read]').click()]);
     await read.waitForLoadState();
     await expect(read.locator('[data-lfr-page] .reading h2')).toContainText('A heading typed in the lab');
+    await mark(read).click();
     await expect(read.locator('.lfr-rail--page .lf-item')).toHaveText(['A heading typed in the lab']);
     // A setting changed on the reading side re-sends the same text.
-    await read.locator('select[name="v"]').selectOption('head');
-    await expect(read.locator('.lfr-head .lf-item')).toHaveText(['A heading typed in the lab']);
+    await read.locator('select[name="surface"]').selectOption('sheet');
+    await expect(read.locator('#site-reader .reading h2')).toContainText('A heading typed in the lab');
 
     await read.waitForTimeout(1500);
     expect(writes, 'the lab must not even TRY to call an action').toEqual([]);
   });
 
-  test.describe('quiet — the default: nothing on screen until you look for it', () => {
-    // Michael: "we probably dont want the outline shown by default, we want
-    // some subtle way to show it only if theyre looking for it."
-    const bar = (page: Page) => page.locator('.lfr-bar--page');
+  test('arrives with nothing but an icon beside the read time', async ({ page }) => {
+    // Michael: "we probably dont want the outline shown by default" — and then
+    // "that contents thing should only live in the header that's not sticky."
+    await open(page);
+    await expect(mark(page)).toBeVisible();
+    await expect(mark(page)).toHaveAttribute('aria-label', 'Contents');
+    await expect(rail(page)).toBeHidden();
+    await expect(page.locator('[data-lfr-drawer="page"]')).not.toHaveAttribute('open', '');
+    // Nothing of the lab's stays on screen once the header has scrolled away.
+    await page.mouse.move(700, 500);
+    await page.mouse.wheel(0, 2400);
+    await expect(mark(page)).not.toBeInViewport();
+    const lingering = await page.evaluate(
+      () =>
+        [...document.querySelectorAll<HTMLElement>('[class*="lfr-"]')].filter((n) => {
+          const cs = getComputedStyle(n);
+          return (cs.position === 'fixed' || cs.position === 'sticky') && n.offsetParent !== null;
+        }).length,
+    );
+    expect(lingering).toBe(0);
+  });
 
-    test('arrives with nothing but a “Contents” link beside the read time', async ({ page }) => {
-      await open(page);
-      await expect(page.locator('.lfr-rail--page')).toBeHidden();
-      await expect(page.locator('.lfr-head')).toHaveCount(0);
-      await expect(bar(page)).toBeHidden();
-      const link = page.locator('[data-lfr-page] article > h1 + div .lfr-meta-contents');
-      await expect(link).toHaveText('Contents');
-      await link.click();
-      await expect(bar(page)).toBeVisible();
-      await expect(bar(page).locator('[data-lfr-panel]')).toBeVisible();
-    });
+  test('a piece with no headings is today’s page: no icon, no rail, no sheet', async ({ page }) => {
+    await open(page, '?piece=control');
+    await expect(page.locator('.lfr-contents, .lfr-rail, .lfr-drawer')).toHaveCount(0);
+  });
 
-    test('scrolling back up brings the bar; reading on sends it away', async ({ page }) => {
+  test.describe('on a desktop: the rail', () => {
+    test('the icon opens it, it stays with you, and it folds away from its own corner', async ({ page }) => {
       await open(page);
+      await mark(page).click();
+      await expect(rail(page)).toBeVisible();
+      await expect(mark(page)).toHaveAttribute('aria-expanded', 'true');
       await page.mouse.move(700, 500);
-      await page.mouse.wheel(0, 2400);
-      await page.waitForTimeout(300);
-      await expect(bar(page)).toBeHidden();
-      await page.mouse.wheel(0, -300);
-      await expect(bar(page)).toBeVisible();
-      await page.mouse.wheel(0, 400);
-      await expect(bar(page)).toBeHidden();
+      await page.mouse.wheel(0, 3000);
+      await expect(railItems(page).first()).toBeInViewport();
+
+      await rail(page).locator('[data-lfr-fold]').click();
+      await expect(rail(page)).toBeHidden();
+      await expect(mark(page)).toHaveAttribute('aria-expanded', 'false');
+      await expect(mark(page)).toBeFocused();
     });
 
-    test('a jump from the contents does not leave the bar over the heading it landed', async ({ page }) => {
+    test('it takes the margin first: the text moves only when the margin is too narrow', async ({ page }) => {
+      const textLeft = () => page.locator('[data-lfr-page] .reading').evaluate((n) => n.getBoundingClientRect().left);
+      for (const [width, moves] of [
+        [1440, false],
+        [1100, true],
+      ] as const) {
+        await page.setViewportSize({ width, height: 800 });
+        await open(page);
+        const before = await textLeft();
+        await mark(page).click();
+        await expect(rail(page)).toBeVisible();
+        await expect.poll(async () => (await textLeft()) !== before).toBe(moves);
+        // and never under the rail
+        const railRight = await rail(page).evaluate((n) => n.getBoundingClientRect().right);
+        expect(await textLeft()).toBeGreaterThan(railRight);
+        await rail(page).locator('[data-lfr-fold]').click();
+      }
+    });
+
+    test('a row lands its heading just under the site bar, and focuses it', async ({ page }) => {
       await open(page);
-      await page.locator('.lfr-meta-contents').click();
-      const last = bar(page).locator('[data-lfr-panel] .lf-item').last();
-      const text = (await last.textContent())!.trim();
-      await last.click();
+      await mark(page).click();
+      const item = railItems(page).nth(3);
+      const text = (await item.textContent())!.trim();
+      await item.click();
       const heading = page.locator('[data-lfr-page] .reading > :is(h2,h3,h4)', { hasText: text }).first();
-      await expect(heading).toBeFocused();
-      await expect(bar(page)).toBeHidden();
       await expect.poll(() => belowChrome(heading)).toBeLessThan(40);
+      await expect(heading).toBeFocused();
+      await expect(item).toHaveAttribute('aria-current', 'location');
     });
 
-    test('in the sheet: one small icon in the sheet’s own top bar', async ({ page }) => {
-      await open(page, '?surface=sheet');
-      const sheet = page.locator('#site-reader');
-      const toggle = sheet.locator('.reader-top .lfr-bar--sheet [data-lfr-toggle]');
-      await expect(toggle).toBeVisible();
-      await expect(toggle.locator('[data-lfr-where]')).toBeHidden();
-      await expect(sheet.locator('.lfr-rail--sheet')).toBeHidden();
-      await sheet.locator('.lfr-meta-contents').click();
-      await expect(sheet.locator('[data-lfr-panel]')).toBeVisible();
+    test('the contents end with the notes, set apart, and reach them', async ({ page }) => {
+      await open(page, '?piece=book');
+      await mark(page).click();
+      const end = rail(page).locator('.lf-row').last();
+      await expect(end).toHaveClass(/lfr-row-end/);
+      await expect(end).toHaveText('Notes');
+      await expect(rail(page).locator('.lfr-row-end')).toHaveCount(1);
+      await end.locator('.lf-item').click();
+      const notes = page.locator('[data-lfr-page] .reading > h2', { hasText: 'Notes' });
+      await expect.poll(() => belowChrome(notes)).toBeLessThan(40);
+    });
+
+    test('a book read a chapter per page: the whole outline, and the rail stays open as you turn', async ({ page }) => {
+      await open(page, '?piece=book&book=chapters&ch=2');
+      const reading = page.locator('[data-lfr-page] .reading');
+      await expect(reading.locator('> h2')).toHaveCount(1);
+      await expect(reading.locator('> h2')).toHaveText(/^3\. /);
+      await mark(page).click();
+      const chapters = rail(page).locator('.lf-row[style*="--depth: 0"]');
+      await expect(chapters).toHaveCount(13); // twelve chapters and the notes
+      await expect(chapters.first()).toContainText('1.');
+
+      await page.locator('.lfr-turn [data-lfr-ch="3"]').click();
+      await expect(reading.locator('> h2')).toHaveText(/^4\. /);
+      await expect(rail(page)).toBeVisible(); // remembered across the turn
+      await chapters.nth(9).locator('.lf-item').click();
+      await expect(reading.locator('> h2')).toHaveText(/^10\. /);
     });
   });
 
-  test('a piece with no headings is today’s page: no rail, no bar, no contents', async ({ page }) => {
-    for (const v of ['quiet', 'rail', 'bar', 'head']) {
-      await open(page, `?piece=control&v=${v}`);
-      await expect(page.locator('.lfr-rail--page, .lfr-bar--page, .lfr-head, .lfr-meta-contents')).toHaveCount(0);
-    }
-  });
-
-  test('side rail: a click lands the heading just under the site bar, and focuses it', async ({ page }) => {
-    await open(page, '?v=rail');
-    const item = railItems(page).nth(3);
-    const text = (await item.textContent())!.trim();
-    await item.click();
-    const heading = page.locator('[data-lfr-page] .reading > :is(h2,h3,h4)', { hasText: text }).first();
-    await expect.poll(() => belowChrome(heading)).toBeLessThan(40);
-    await expect(heading).toBeFocused();
-    await expect(item).toHaveAttribute('aria-current', 'location');
-  });
-
-  test('sticky bar: says where you are, opens the contents, and Escape closes them', async ({ page }) => {
-    await open(page, '?v=bar');
-    await expect(page.locator('.lfr-rail--page')).toBeHidden();
-    const bar = page.locator('.lfr-bar--page');
-    await page.locator('[data-lfr-page] .reading > :is(h2,h3)').nth(2).scrollIntoViewIfNeeded();
-    await page.mouse.wheel(0, 200);
-    await expect(bar.locator('[data-lfr-count]')).toHaveText(/^\d+ \/ \d+$/);
-
-    await bar.locator('[data-lfr-toggle]').click();
-    const panel = bar.locator('[data-lfr-panel]');
-    await expect(panel).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(panel).toBeHidden();
-
-    await bar.locator('[data-lfr-toggle]').click();
-    const last = panel.locator('.lf-item').last();
-    const text = (await last.textContent())!.trim();
-    await last.click();
-    await expect(panel).toBeHidden();
-    await expect(bar.locator('[data-lfr-where]')).toContainText(text);
-  });
-
-  test('contents at the head: a list before the first paragraph, and nothing while you read', async ({ page }) => {
-    await open(page, '?v=head');
-    const head = page.locator('[data-lfr-page] .lfr-head');
-    await expect(head.locator('.lf-item').first()).toBeVisible();
-    // Between the title block and the text.
-    expect(await head.evaluate((n) => n.nextElementSibling?.classList.contains('reading'))).toBe(true);
-    await expect(page.locator('.lfr-rail--page')).toBeHidden();
-    await expect(page.locator('.lfr-bar--page')).toBeHidden();
-  });
-
-  test('a section link lands its heading under the bars', async ({ page }) => {
-    await open(page, '?v=rail');
+  test('a section link lands its heading under the site bar', async ({ page }) => {
+    await open(page);
+    await mark(page).click();
     const second = railItems(page).nth(2);
     const text = (await second.textContent())!.trim();
     const heading = page.locator('[data-lfr-page] .reading > :is(h2,h3,h4)', { hasText: text }).first();
@@ -176,94 +177,85 @@ test.describe('the long-form lab · reading', () => {
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '');
     });
-    await page.goto(`${READ}?v=bar#${slug}`);
+    // A query of its own: a bare hash change would be an in-page move, not
+    // the fresh arrival a shared link is.
+    await page.goto(`${READ}?surface=page#${slug}`);
     await expect.poll(() => belowChrome(heading)).toBeLessThan(40);
     await expect.poll(() => belowChrome(heading)).toBeGreaterThan(-5);
   });
 
-  test('in the reader sheet: the outline jumps inside the sheet and never closes it', async ({ page }) => {
-    await open(page, '?v=rail&surface=sheet');
-    const sheet = page.locator('#site-reader');
-    await expect(sheet).toHaveAttribute('open', '');
-    await expect(page).toHaveURL(/#read=lab-piece$/);
-    const items = sheet.locator('.lfr-rail--sheet .lf-item');
-    await expect(items.first()).toBeVisible();
-    const target = items.nth(3);
-    const text = (await target.textContent())!.trim();
-    await target.click();
-    const heading = sheet.locator('.reading > :is(h2,h3,h4)', { hasText: text }).first();
-    await expect
-      .poll(async () => {
-        const [h, top] = await Promise.all([heading.boundingBox(), sheet.locator('.reader-top').boundingBox()]);
-        return h && top ? Math.round(h.y - (top.y + top.height)) : 9999;
-      })
-      .toBeLessThan(40);
-    await expect(sheet).toHaveAttribute('open', '');
-    await expect(page).toHaveURL(/#read=lab-piece$/);
-  });
+  test.describe('in the reader sheet', () => {
+    test('the icon is in the article’s header, not the sheet’s top bar; the rail jumps inside the sheet', async ({
+      page,
+    }) => {
+      await open(page, '?surface=sheet');
+      const sheet = page.locator('#site-reader');
+      await expect(sheet).toHaveAttribute('open', '');
+      await expect(page).toHaveURL(/#read=lab-piece$/);
+      await expect(sheet.locator('.reader-top .lfr-contents')).toHaveCount(0);
+      await sheet.locator('article > h1 + div .lfr-contents').click();
+      const items = sheet.locator('.lfr-rail--sheet .lf-item');
+      await expect(items.first()).toBeVisible();
+      const target = items.nth(3);
+      const text = (await target.textContent())!.trim();
+      await target.click();
+      const heading = sheet.locator('.reading > :is(h2,h3,h4)', { hasText: text }).first();
+      await expect
+        .poll(async () => {
+          const [h, top] = await Promise.all([heading.boundingBox(), sheet.locator('.reader-top').boundingBox()]);
+          return h && top ? Math.round(h.y - (top.y + top.height)) : 9999;
+        })
+        .toBeLessThan(40);
+      await expect(sheet).toHaveAttribute('open', '');
+      await expect(page).toHaveURL(/#read=lab-piece$/);
+    });
 
-  test('a book read a chapter per page: one chapter, the whole outline, and the apparatus only at the end', async ({
-    page,
-  }) => {
-    await open(page, '?v=rail&piece=book&book=chapters&ch=2');
-    const reading = page.locator('[data-lfr-page] .reading');
-    await expect(reading.locator('> h2')).toHaveCount(1);
-    await expect(reading.locator('> h2')).toHaveText(/^3\. /);
-    await expect(page.locator('.lfr-rail--page .lf-row[style*="--depth: 0"]')).toHaveCount(12);
-    await expect(page.locator('.lfr-rail--page .lf-row[style*="--depth: 0"]').first()).toContainText('1.');
-
-    await page.locator('.lfr-turn [data-lfr-ch="3"]').click();
-    await expect(reading.locator('> h2')).toHaveText(/^4\. /);
-    // Another chapter from the outline.
-    await page.locator('.lfr-rail--page .lf-row[style*="--depth: 0"]').nth(9).locator('.lf-item').click();
-    await expect(reading.locator('> h2')).toHaveText(/^10\. /);
-  });
-
-  test('in the sheet, Next turns the page without leaving the sheet', async ({ page }) => {
-    await open(page, '?piece=book&book=chapters&surface=sheet');
-    const sheet = page.locator('#site-reader');
-    await expect(sheet.locator('.reading > h2')).toHaveText(/^1\. /);
-    await sheet.locator('.lfr-turn-next').click();
-    await expect(sheet.locator('.reading > h2')).toHaveText(/^2\. /);
-    await expect(sheet).toHaveAttribute('open', '');
-    await expect(page).toHaveURL(/#read=lab-piece~1$/);
+    test('Next turns the page without leaving the sheet', async ({ page }) => {
+      await open(page, '?piece=book&book=chapters&surface=sheet');
+      const sheet = page.locator('#site-reader');
+      await expect(sheet.locator('.reading > h2')).toHaveText(/^1\. /);
+      await sheet.locator('.lfr-turn-next').click();
+      await expect(sheet.locator('.reading > h2')).toHaveText(/^2\. /);
+      await expect(sheet).toHaveAttribute('open', '');
+      await expect(page).toHaveURL(/#read=lab-piece~1$/);
+    });
   });
 
   test.describe('at phone width', () => {
     test.use({ viewport: { width: 390, height: 844 } });
+    const drawer = (page: Page, s = 'page') => page.locator(`[data-lfr-drawer="${s}"]`);
 
-    test('the rail gives way to the bar, whose contents open as a bottom sheet', async ({ page }) => {
-      await open(page, '?v=rail&frame=1');
+    test('the icon opens a sheet from the left; a row closes it and lands the heading', async ({ page }) => {
+      await open(page, '?frame=1');
       await expect(page.locator('[data-lfr-form]')).toBeHidden();
-      await expect(page.locator('.lfr-rail--page')).toBeHidden();
-      const bar = page.locator('.lfr-bar--page');
-      await expect(bar).toBeVisible();
-      await bar.locator('[data-lfr-toggle]').click();
-      const panel = bar.locator('[data-lfr-panel]');
-      await expect(panel).toBeVisible();
-      const box = (await panel.boundingBox())!;
-      expect(Math.round(box.y + box.height)).toBeGreaterThanOrEqual(843); // pinned to the bottom
-      expect(Math.round(box.width)).toBe(390);
-      // Nothing floats over it — the back-to-top button sat on it once.
-      const onTop = await page.evaluate(() => {
-        const p = document.querySelector('.lfr-bar--page [data-lfr-panel]')!.getBoundingClientRect();
-        const hit = document.elementFromPoint(p.right - 30, p.bottom - 30);
-        return !!hit?.closest('[data-lfr-panel]');
-      });
-      expect(onTop).toBe(true);
-      await page
-        .locator('[data-lfr-scrim]')
-        .first()
-        .click({ position: { x: 20, y: 20 } });
-      await expect(panel).toBeHidden();
+      await mark(page).click();
+      await expect(drawer(page)).toHaveAttribute('open', '');
+      await expect(rail(page)).toBeHidden();
+      await expect.poll(async () => Math.round((await drawer(page).boundingBox())?.x ?? -1)).toBe(0);
+
+      await page.keyboard.press('Escape');
+      await expect(drawer(page)).not.toHaveAttribute('open', '');
+
+      await mark(page).click();
+      const item = drawer(page).locator('.lf-item').last();
+      const text = (await item.textContent())!.trim();
+      await item.click();
+      await expect(drawer(page)).not.toHaveAttribute('open', '');
+      const heading = page.locator('[data-lfr-page] .reading > :is(h2,h3,h4)', { hasText: text }).first();
+      await expect(heading).toBeFocused();
+      await expect.poll(() => belowChrome(heading)).toBeLessThan(40);
     });
 
-    test('in the sheet, the contents live in the sheet’s own top bar', async ({ page }) => {
-      await open(page, '?v=rail&frame=1&surface=sheet');
+    test('over the reader sheet, Escape closes the contents and leaves the reading open', async ({ page }) => {
+      await open(page, '?frame=1&surface=sheet');
       const sheet = page.locator('#site-reader');
       await expect(sheet).toHaveAttribute('open', '');
-      await expect(sheet.locator('.reader-top .lfr-bar--sheet [data-lfr-toggle]')).toBeVisible();
-      await expect(sheet.locator('.lfr-rail--sheet')).toBeHidden();
+      await sheet.locator('article > h1 + div .lfr-contents').click();
+      await expect(drawer(page, 'sheet')).toHaveAttribute('open', '');
+      await page.keyboard.press('Escape');
+      await expect(drawer(page, 'sheet')).not.toHaveAttribute('open', '');
+      await expect(sheet).toHaveAttribute('open', '');
+      await expect(page).toHaveURL(/#read=lab-piece$/);
     });
   });
 });

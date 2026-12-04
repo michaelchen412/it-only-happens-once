@@ -70,10 +70,10 @@ test.describe('the long-form lab', () => {
   test('the book opens collapsed to its chapters, with the one you are in opened for you', async ({ page }) => {
     const sheet = await open(page, '?piece=book');
     const visible = sheet.locator('.lf-row:not([hidden])');
-    // The 12 chapters, and at most the sections of the one at the top of the
+    // The 12 chapters and the notes (13 rows), and at most the sections of the one at the top of the
     // page — never a chapter you are not in (the first build opened chapter
     // 12 on load; see the re-measure after `openDialog`).
-    await expect(sheet.locator('.lf-row[style*="--depth: 0"]:not([hidden])')).toHaveCount(12);
+    await expect(sheet.locator('.lf-row[style*="--depth: 0"]:not([hidden])')).toHaveCount(13);
     const first = await visible.count();
     expect(first).toBeLessThan(20);
     for (const n of [4, 11]) {
@@ -96,7 +96,7 @@ test.describe('the long-form lab', () => {
     await expect(sheet.locator('.lf-row[style*="--depth: 2"]:not([hidden])').first()).toBeVisible();
     await expect(sheet.locator('[data-lf-all]')).toHaveText('Collapse all');
     await sheet.locator('[data-lf-all]').click();
-    await expect(visible).toHaveCount(12);
+    await expect(visible).toHaveCount(13);
   });
 
   test('clicking a chapter folds the one you were in and opens one level of the new one', async ({ page }) => {
@@ -171,7 +171,7 @@ test.describe('the long-form lab', () => {
     await last.click();
     await expect.poll(() => offsetInScroller(sheet, heading), { intervals: [25] }).toBeLessThan(80);
     const ms = Date.now() - t0;
-    test.info().annotations.push({ type: 'chapter 1 → 12 ms', description: String(ms) });
+    test.info().annotations.push({ type: 'chapter 1 → the notes, ms', description: String(ms) });
     expect(ms).toBeLessThan(900);
   });
 
@@ -287,7 +287,7 @@ test.describe('the long-form lab', () => {
       await sheet.locator('[data-view="whole"]').click();
       sheet = await open(page, '?piece=book');
       await page.waitForTimeout(300);
-      await expect(h2(sheet)).toHaveCount(12);
+      await expect(h2(sheet)).toHaveCount(13);
     });
 
     test('holds one chapter; the outline still lists the book; the foot turns the page', async ({ page }) => {
@@ -295,7 +295,7 @@ test.describe('the long-form lab', () => {
       await sheet.locator('[data-view="chapter"]').click();
       await expect(h2(sheet)).toHaveCount(1);
       await expect(h2(sheet)).toHaveText(/^1\. /);
-      await expect(sheet.locator('.lf-row[style*="--depth: 0"]')).toHaveCount(12);
+      await expect(sheet.locator('.lf-row[style*="--depth: 0"]')).toHaveCount(13);
       await expect(sheet.locator('[data-lf-words]')).toContainText('in this chapter');
 
       const ch5 = sheet.locator('.lf-row[style*="--depth: 0"]').nth(4).locator('.lf-item');
@@ -336,7 +336,7 @@ test.describe('the long-form lab', () => {
 
       // And the whole piece is the chapters joined, edits and all.
       await sheet.locator('[data-view="whole"]').click();
-      await expect(h2(sheet)).toHaveCount(12);
+      await expect(h2(sheet)).toHaveCount(13);
       await expect(doc).toContainText('MARKER-TWO');
       await expect(doc).not.toContainText('MARKER-ONE');
     });
@@ -363,7 +363,7 @@ test.describe('the long-form lab', () => {
       await expect(h2(sheet)).toHaveCount(1);
       expect(Math.abs((await offsetInScroller(sheet, h2(sheet))) - before)).toBeLessThan(3);
       await sheet.locator('[data-view="whole"]').click();
-      await expect(h2(sheet)).toHaveCount(12);
+      await expect(h2(sheet)).toHaveCount(13);
       expect(Math.abs((await offsetInScroller(sheet, heading)) - before)).toBeLessThan(3);
     });
 
@@ -381,7 +381,7 @@ test.describe('the long-form lab', () => {
       await expect(doc).toBeFocused();
       await page.keyboard.press('Enter');
       await page.keyboard.type('## Interlude');
-      await expect(sheet.locator('.lf-row[style*="--depth: 0"]')).toHaveCount(13);
+      await expect(sheet.locator('.lf-row[style*="--depth: 0"]')).toHaveCount(14);
       // Turning on re-cuts the book: "next" from chapter 1 is now the
       // interlude's neighbour, and chapter 2 is still chapter 2.
       await sheet.locator('.lf-row[style*="--depth: 0"]').nth(2).locator('.lf-item').click();

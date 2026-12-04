@@ -31,15 +31,6 @@ export interface Surface {
   viewBottom(): number;
 }
 
-export interface Lists {
-  /** Every list this outline is drawn into: rail, the bar's panel, the contents at the head. */
-  lists: HTMLElement[];
-  /** The bar's live readout, when there is a bar. */
-  where?: HTMLElement | null;
-  count?: HTMLElement | null;
-  progress?: HTMLElement | null;
-}
-
 export class ReadingOutline {
   entries: Entry[];
   /** The rendered heading for each entry, or null when it is in another chapter. */
@@ -52,11 +43,12 @@ export class ReadingOutline {
 
   constructor(
     private surface: Surface,
-    private reading: HTMLElement,
+    reading: HTMLElement,
     rows: OutlineRow[],
     /** The chapter on screen, or -1 when the whole piece is. */
     private ch: number,
-    private ui: Lists,
+    /** Every list this outline is drawn into: the rail and the phone's sheet. */
+    private lists: HTMLElement[],
     /** Asked to show a heading in another chapter (`els[i]` is null). */
     private elsewhere: (row: OutlineRow) => void,
   ) {
@@ -85,9 +77,12 @@ export class ReadingOutline {
     // in the dialog while the outline is rebuilt for every piece it opens, so
     // the listener is removed in `destroy` or each open would add another.
     const flat = !this.entries.some((e) => e.kids);
-    for (const list of ui.lists) {
+    const end = rows.findIndex((r) => r.end);
+    for (const list of lists) {
       renderOutline(list, this.entries);
       list.toggleAttribute('data-flat', flat);
+      // The notes: a row of their own, set apart from the sections (book.ts).
+      if (end >= 0) list.querySelector(`.lf-row[data-i="${end}"]`)?.classList.add('lfr-row-end');
       list.addEventListener('click', this.onClick);
     }
     this.current = this.whereReading();
@@ -101,7 +96,7 @@ export class ReadingOutline {
   }
 
   destroy(): void {
-    for (const list of this.ui.lists) list.removeEventListener('click', this.onClick);
+    for (const list of this.lists) list.removeEventListener('click', this.onClick);
     this.surface.events.removeEventListener('scroll', this.onScroll);
     cancelAnimationFrame(this.frame);
   }
@@ -126,30 +121,9 @@ export class ReadingOutline {
     return this.current >= 0 && pathOf(this.entries, this.current).includes(i);
   };
 
+  /** Redraw the tree around where you are — also after a closed list is shown, so its box can scroll to the mark. */
   paint(animate = true): void {
-    for (const list of this.ui.lists) applyTree(list, this.entries, this.isOpen, this.current, animate);
-    const e = this.entries[this.current];
-    const tops = this.entries.filter((x) => x.depth === 0);
-    if (this.ui.where) {
-      const path = this.current >= 0 ? pathOf(this.entries, this.current).reverse() : [];
-      this.ui.where.textContent = path.length ? path.map((i) => this.entries[i].text).join(' › ') : 'Contents';
-    }
-    if (this.ui.count) {
-      const at = e ? tops.indexOf(this.entries[pathOf(this.entries, this.current).at(-1)!]) : -1;
-      this.ui.count.textContent = at >= 0 && tops.length > 1 ? `${at + 1} / ${tops.length}` : '';
-    }
-    this.progress();
-  }
-
-  /** How far through the text you are — of the chapter, in the chapter view. */
-  private progress(): void {
-    const bar = this.ui.progress;
-    if (!bar) return;
-    const r = this.reading.getBoundingClientRect();
-    const top = this.surface.viewTop();
-    const span = r.height - (this.surface.viewBottom() - top);
-    const done = span <= 0 ? 1 : Math.min(1, Math.max(0, (top - r.top) / span));
-    bar.style.transform = `scaleX(${done})`;
+    for (const list of this.lists) applyTree(list, this.entries, this.isOpen, this.current, animate);
   }
 
   private onScroll = () => {
@@ -160,7 +134,6 @@ export class ReadingOutline {
       const was = this.current;
       this.current = this.whereReading();
       if (this.current !== was) this.paint(true);
-      else this.progress();
     });
   };
 

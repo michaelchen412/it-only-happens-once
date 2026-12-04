@@ -250,6 +250,11 @@ export default defineConfig({
           // one chapter at a time. Lab-only today — delete with the lab unless
           // the switch ships.
           'scroll',
+          // The long-form lab's reading side (docs/plans/47 · step 2): the
+          // contents' mark under a piece's title, and the rail's way to fold
+          // itself away. `list-bullets`, not `list` — that one is the menu.
+          'list-bullets',
+          'caret-line-left',
           'quotes',
           'music-notes',
           // The Sets row in the workshop nav (plan 40 §3). Distinct from

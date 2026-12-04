@@ -41,6 +41,8 @@ export interface OutlineRow {
   ch: number;
   /** What a link to it says after the `#`, unique within the piece. */
   slug: string;
+  /** The piece's notes — the last section, when it is one. See `END_MATTER`. */
+  end?: boolean;
 }
 
 export interface BookPart {
@@ -77,6 +79,16 @@ export function slugify(text: string): string {
   );
 }
 
+/**
+ * ⚠ A STAND-IN FOR STEP 5, NOT ITS ANSWER. Michael wants the contents to reach
+ * the citations as well as the sections (2026-12-04), and the site renders no
+ * citations at all yet — how they are written and shown is step 5's question.
+ * Until then, the one shape that already works in plain Markdown counts: a
+ * piece whose LAST top-level section is called Notes (or Sources, References…)
+ * has notes, and the contents set that row apart as the way to them.
+ */
+const END_MATTER = /^(notes|endnotes|sources|references|bibliography|works cited|citations)$/i;
+
 export function bookOf(md: string): Book {
   const tokens = marked.lexer(md ?? '');
   let top = 7;
@@ -100,5 +112,7 @@ export function bookOf(md: string): Book {
     }
   }
   if (!parts.length) parts.push({ md: '', opening: true, title: 'Opening' });
+  const last = outline.findLast((r) => r.level === top);
+  if (last && END_MATTER.test(last.text)) last.end = true;
   return { parts, outline, top, hasChapters: outline.filter((r) => r.level === top).length >= 2 };
 }
