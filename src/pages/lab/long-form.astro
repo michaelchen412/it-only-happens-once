@@ -294,7 +294,10 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
             <nav class="lfr-rail lfr-rail--page" aria-label="Contents" data-lfr-rail>
               <div class="lfr-rail-inner">
                 <div class="lfr-rail-head">
-                  <span class="lfr-label">Contents</span>
+                  <span class="lfr-label">
+                    <Icon name="ph:list-bullets" class="lfr-label-icon" />
+                    Contents
+                  </span>
                   <button
                     type="button"
                     class="lfr-icon-btn"
@@ -397,7 +400,10 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
               <nav class="lfr-rail lfr-rail--sheet" aria-label="Contents" data-lfr-rail>
                 <div class="lfr-rail-inner">
                   <div class="lfr-rail-head">
-                    <span class="lfr-label">Contents</span>
+                    <span class="lfr-label">
+                      <Icon name="ph:list-bullets" class="lfr-label-icon" />
+                      Contents
+                    </span>
                     <button
                       type="button"
                       class="lfr-icon-btn"
@@ -423,7 +429,10 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
             {(['page', 'sheet'] as const).map((s) => (
               <dialog class="drawer-dialog lfr-drawer" aria-label="Contents" data-lfr-drawer={s}>
                 <div class="lfr-drawer-head">
-                  <span class="lfr-label">Contents</span>
+                  <span class="lfr-label">
+                    <Icon name="ph:list-bullets" class="lfr-label-icon" />
+                    Contents
+                  </span>
                   <button type="button" class="lfr-icon-btn" data-close aria-label="Close the contents">
                     <Icon name="ph:x" />
                   </button>
@@ -543,11 +552,21 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   .lfr-drawer:has([data-flat]) .lfr-drawer-head {
     padding-left: 0.875rem;
   }
+  /* The icon that opened them, in front of the label: the same mark in both
+     places says "this is what that was". (Michael, 2026-12-04.) */
   .lfr-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
     font-size: 0.68rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--text-whisper);
+  }
+  .lfr-label-icon {
+    width: 0.95rem;
+    height: 0.95rem;
+    flex-shrink: 0;
   }
   .lfr-icon-btn {
     display: grid;
