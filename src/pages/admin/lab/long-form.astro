@@ -60,6 +60,7 @@
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import EditorToolbar from '../../../components/admin/EditorToolbar.astro';
 import LinkDialog from '../../../components/admin/LinkDialog.astro';
+import { Icon } from 'astro-icon/components';
 import { BLANK, bookPiece, controlPiece, defaultPiece, listPieces, type LabPiece } from '../../lab/_long-form/samples';
 
 if (import.meta.env.PROD) return Astro.redirect('/', 302);
@@ -213,15 +214,28 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
           }
           <nav class="lf-rail" aria-label="Outline">
             <div class="lf-rail-head">
-              <input
-                type="text"
-                class="lf-find"
-                placeholder="Find in this piece"
-                aria-label="Find in this piece"
-                autocomplete="off"
-                spellcheck="false"
-                data-lf-find
-              />
+              {
+                /* The glass says what the field is before you read it; the
+                  shortcut sits where the × will be, and gives way to it the
+                  moment there is something to clear — `:placeholder-shown`
+                  decides, so the two can never both show or both hide. */
+              }
+              <label class="lf-find-field">
+                <Icon name="ph:magnifying-glass" class="lf-find-mag" aria-hidden="true" />
+                <input
+                  type="text"
+                  class="lf-find"
+                  placeholder="Find in this piece"
+                  aria-label="Find in this piece"
+                  autocomplete="off"
+                  spellcheck="false"
+                  data-lf-find
+                />
+                <kbd class="lf-find-kbd" data-lf-kbd>Ctrl F</kbd>
+                <button type="button" class="lf-find-x" data-lf-clear aria-label="Clear the search" title="Clear">
+                  <Icon name="ph:x" />
+                </button>
+              </label>
               {
                 /* One line under the field that says what the list below IS:
                   "Outline" and Expand all, or — while finding — the count and
@@ -371,21 +385,65 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     flex-shrink: 0;
     padding: 1.25rem 1rem 0.5rem 1.25rem;
   }
-  .lf-find {
-    width: 100%;
-    padding: 0.35rem 0.6rem;
+  .lf-find-field {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0 0.3rem 0 0.55rem;
     border: 1px solid var(--color-base-300);
     border-radius: var(--radius-field);
+    cursor: text;
+  }
+  .lf-find-field:focus-within {
+    border-color: color-mix(in oklab, var(--color-primary) 70%, transparent);
+  }
+  .lf-find-mag {
+    flex-shrink: 0;
+    font-size: 0.9rem;
+    color: var(--text-whisper);
+  }
+  .lf-find {
+    flex: 1;
+    min-width: 0;
+    padding: 0.38rem 0;
+    border: 0;
     background: transparent;
     font-size: 0.8rem;
     color: var(--color-base-content);
   }
+  .lf-find:focus {
+    outline: none;
+  }
   .lf-find::placeholder {
     color: var(--text-whisper);
   }
-  .lf-find:focus {
-    outline: none;
-    border-color: color-mix(in oklab, var(--color-primary) 70%, transparent);
+  .lf-find-kbd {
+    flex-shrink: 0;
+    padding: 0 0.3rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: 0.25rem;
+    font-family: var(--font-sans);
+    font-size: 0.65rem;
+    line-height: 1.4;
+    color: var(--text-whisper);
+  }
+  .lf-find-x {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 1.4rem;
+    height: 1.4rem;
+    border-radius: var(--radius-field);
+    font-size: 0.85rem;
+    color: var(--text-faint);
+  }
+  .lf-find-x:hover {
+    color: var(--color-base-content);
+    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+  .lf-find:not(:placeholder-shown) ~ .lf-find-kbd,
+  .lf-find:placeholder-shown ~ .lf-find-x {
+    display: none;
   }
   .lf-rail-tools {
     display: flex;
@@ -521,22 +579,51 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     margin: 0;
     padding: 0;
   }
-  .lf-hit-where {
-    padding: 0.75rem 0.5rem 0.15rem;
+  /* Chapter, section, sentences: three levels that look like three levels. */
+  .lf-hit-group--chapter:not(:first-child) {
+    margin-top: 0.6rem;
+    border-top: 1px solid var(--color-base-300);
+  }
+  .lf-hit-chapter,
+  .lf-hit-section {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.55rem 0.5rem 0.1rem;
+  }
+  .lf-hit-chapter {
+    padding-top: 0.75rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--color-base-content);
+  }
+  .lf-hit-section {
+    font-size: 0.76rem;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+  .lf-hit-chapter + .lf-hit-section {
+    padding-top: 0.25rem;
+  }
+  .lf-hit-n {
+    margin-left: auto;
     font-size: 0.68rem;
-    color: var(--text-faint);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-weight: 400;
+    color: var(--text-whisper);
+    font-variant-numeric: tabular-nums;
+  }
+  .lf-hits .lf-hit-group > ol {
+    margin: 0.15rem 0 0.2rem 0.6rem;
+    border-left: 1px solid var(--color-base-300);
   }
   .lf-hit {
     display: block;
     width: 100%;
-    padding: 0.3rem 0.5rem;
+    padding: 0.3rem 0.5rem 0.3rem 0.65rem;
     text-align: left;
-    font-size: 0.76rem;
+    font-size: 0.74rem;
     line-height: 1.45;
-    color: var(--text-muted);
+    color: var(--text-faint);
     border-left: 2px solid transparent;
     border-radius: 0 var(--radius-field) var(--radius-field) 0;
   }
@@ -652,7 +739,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     const readout = $<HTMLElement>('[data-lf-readout]');
 
     const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-    find.placeholder = `Find in this piece   ${mac ? '⌘F' : 'Ctrl+F'}`;
+    $<HTMLElement>('[data-lf-kbd]').textContent = mac ? '⌘F' : 'Ctrl F';
 
     let entries: Entry[] = [];
     let current = -1;
@@ -664,21 +751,12 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     let hit = -1; // the match you are on, or -1 before the first Enter/click
 
     /*
-      Which branches are open. Only what you did BY HAND is stored; anything
-      not in the map follows you — open while you are reading inside it,
-      closed again when you leave. See `isOpen`.
+      Branches you opened or closed with a triangle — a PEEK. Kept until your
+      next jump, then dropped (see `isOpen`). Expand all is not a peek: it
+      stays until Collapse all.
     */
     const hand = new Map<string, boolean>();
-    /*
-      The branches opened FOR you. ⚠ WHILE THE POINTER IS OVER THE OUTLINE,
-      THIS ONLY GROWS. Click chapter 7 with chapter 1 open, and the first
-      build closed chapter 1 as you arrived — every row below it jumped up,
-      and the one under your pointer was no longer the one you clicked. A
-      list must not rearrange itself under the hand that is using it; the
-      branches you left fold away when the pointer leaves the outline.
-    */
-    let followed = new Set<string>();
-    let pointerIn = false;
+    let expandAll = false;
 
     const handle = mountRichEditor({
       editorEl: $<HTMLElement>('#ws-editor'),
@@ -732,51 +810,69 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       if (finding()) runFind(false);
       paint();
     }
-    function paint() {
-      const path = current >= 0 ? pathOf(entries, current).map((i) => entries[i].key) : [];
-      if (!pointerIn) followed = new Set(path);
-      else path.forEach((k) => followed.add(k));
-      applyTree(tree, entries, isOpen, current);
+    function paint(animate = false) {
+      applyTree(tree, entries, isOpen, current, animate);
       const parents = entries.flatMap((e, i) => (e.kids ? [i] : []));
       allBtn.textContent = parents.length && parents.every(isOpen) ? 'Collapse all' : 'Expand all';
     }
 
     // ── The tree ─────────────────────────────────────────────────────────────
     /*
-      ⚠ COLLAPSED TO THE TOP LEVEL, WITH YOUR BRANCH OPEN. Fully expanded, the
-      book's outline is two hundred rows — the first round's clutter again,
-      one level up. Fully collapsed, it hides the sections of the chapter you
-      are actually in, which are the ones you are most likely to want. So a
-      branch is open while you are reading inside it (it "follows you", the
-      way the highlight does), and anything you open or close by hand stays
-      that way until you change it.
+      ⚠ AN ACCORDION THAT FOLLOWS YOU — ONE RULE FOR CLICKS AND SCROLLING.
+      Michael, 2026-12-04: *"clicking a heading in the outline … should open
+      up one level of its children. Clicking a higher level should collapse
+      that old one and open the children of the new one clicked."*
+
+      So what is open is exactly THE PATH TO WHERE YOU ARE: every heading
+      above the current one, and the current one itself — which is what shows
+      its children, one level and no deeper. Click chapter 7 and you are in
+      chapter 7: chapter 1 folds, chapter 7's sections appear. Scroll from
+      chapter 7 into 8 and the same thing happens without a click. It works
+      at every depth — click a section with H4s under it and they show, and
+      the section beside it folds; the chapter stays open because it is on
+      the path.
+
+      Three decisions the rule needed that the sentence didn't say:
+        • Clicking the chapter you are ALREADY in jumps to its top and leaves
+          it open. It does not toggle — a click that sometimes opens and
+          sometimes closes is one you have to look at before making. The
+          triangle is the toggle.
+        • A triangle is a PEEK: open chapter 3 to look without going there,
+          and it stays open while you read on — until your next jump, which
+          means you have moved on, and the tree goes back to the path.
+        • Expand all is a choice, not a peek: it survives jumps until you
+          Collapse all.
+      Fully expanded the book is two hundred rows (round one's clutter, one
+      level up); fully collapsed it hides the sections of the chapter you are
+      in. The path is the outline you need almost all of the time.
     */
     function isOpen(i: number): boolean {
       const e = entries[i];
       if (!e) return false;
-      return hand.get(e.key) ?? followed.has(e.key);
+      const peek = hand.get(e.key);
+      if (peek !== undefined) return peek;
+      if (expandAll) return true;
+      return current >= 0 && pathOf(entries, current).includes(i);
     }
-    railEl.addEventListener('pointerenter', () => (pointerIn = true));
-    railEl.addEventListener('pointerleave', () => {
-      pointerIn = false;
-      paint();
-    });
     tree.addEventListener('click', (ev) => {
       const t = ev.target as Element;
       const twist = t.closest<HTMLElement>('[data-twist]');
       if (twist) {
         const i = Number(twist.dataset.twist);
         hand.set(entries[i].key, !isOpen(i));
-        paint();
+        paint(true);
         return;
       }
       const b = t.closest<HTMLElement>('.lf-item');
       if (b) go(Number(b.dataset.i));
     });
     allBtn.addEventListener('click', () => {
-      const open = allBtn.textContent === 'Expand all';
-      entries.forEach((e) => e.kids && hand.set(e.key, open));
-      paint();
+      expandAll = allBtn.textContent === 'Expand all';
+      hand.clear();
+      // Collapse all folds EVERYTHING, your own branch too — as a peek, so
+      // the next jump brings the path back.
+      if (!expandAll) entries.forEach((e) => e.kids && hand.set(e.key, false));
+      paint(true);
     });
 
     // ── Which section are you in: where you are READING ──────────────────────
@@ -790,7 +886,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
           if (jumping) return; // a jump began between the event and this frame
           const was = current;
           current = entryAtScroll(editor, entries, scroller);
-          if (current !== was) paint();
+          if (current !== was) paint(true);
         });
       },
       { passive: true },
@@ -805,6 +901,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     async function go(i: number) {
       const e = entries[i];
       if (!e) return;
+      hand.clear(); // a jump ends every peek
       current = i;
       await moving(() => jumpTo(editor, e, scroller));
     }
@@ -820,12 +917,12 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     async function moving(run: () => Promise<void>) {
       const mine = ++jumpToken;
       jumping = true;
-      paint();
+      paint(true);
       await run();
       if (mine !== jumpToken) return;
       jumping = false;
       current = entryAtScroll(editor, entries, scroller);
-      paint();
+      paint(true);
     }
 
     // ── Find ─────────────────────────────────────────────────────────────────
@@ -876,6 +973,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     async function goHit(n: number, select: boolean) {
       const m = matches[n];
       if (!m) return;
+      hand.clear();
       hit = n;
       markHit();
       await moving(() => jumpToMatch(editor, m, scroller, select));
@@ -938,6 +1036,16 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         swallowCancel = true;
         setTimeout(() => (swallowCancel = false));
       }
+    });
+    /*
+      × clears and STAYS in the field — you cleared it to type something else.
+      It does not move the page or the caret; Escape is the way back to
+      writing.
+    */
+    $<HTMLButtonElement>('[data-lf-clear]').addEventListener('click', () => {
+      find.value = '';
+      runFind(true);
+      find.focus();
     });
     hitsBox.addEventListener('click', (ev) => {
       const b = (ev.target as Element).closest<HTMLElement>('.lf-hit');

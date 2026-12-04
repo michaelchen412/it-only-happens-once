@@ -95,23 +95,40 @@ test.describe('the long-form lab', () => {
     await expect(visible).toHaveCount(12);
   });
 
-  test('the outline does not rearrange under the pointer that is using it', async ({ page }) => {
-    // The first build closed chapter 1 as you arrived at chapter 7, and every
-    // row below it jumped up — the row under the pointer was no longer the one
-    // you had clicked.
+  test('clicking a chapter folds the one you were in and opens one level of the new one', async ({ page }) => {
+    // Michael: "clicking a higher level should collapse that old one and open
+    // the children of the new one clicked."
     const sheet = await open(page, '?piece=book');
-    const ch1 = sheet.locator('.lf-row[style*="--depth: 0"]').first();
-    await sheet.locator('.lf-item').first().click(); // reading chapter 1: its branch follows you open
-    await expect(ch1.locator('.lf-twist')).toHaveAttribute('aria-expanded', 'true');
-    const ch7 = sheet.locator('.lf-row[style*="--depth: 0"]').nth(6).locator('.lf-item');
-    const before = (await ch7.boundingBox())!.y;
-    await ch7.click();
-    await expect(ch7).toHaveAttribute('aria-current', 'location');
+    const chapters = sheet.locator('.lf-row[style*="--depth: 0"]');
+    const twist = (n: number) => chapters.nth(n).locator('.lf-twist');
+
+    await chapters.nth(0).locator('.lf-item').click();
+    await expect(twist(0)).toHaveAttribute('aria-expanded', 'true');
+    await chapters.nth(6).locator('.lf-item').click();
+    await expect(twist(6)).toHaveAttribute('aria-expanded', 'true');
+    await expect(twist(0)).toHaveAttribute('aria-expanded', 'false');
+    // One level: chapter 7's sections show, nothing below them does.
+    await expect(sheet.locator('.lf-row[style*="--depth: 1"]:not([hidden])').first()).toBeVisible();
+    await expect(sheet.locator('.lf-row[style*="--depth: 2"]:not([hidden])')).toHaveCount(0);
+
+    // Clicking the chapter you are already in does not close it.
+    await chapters.nth(6).locator('.lf-item').click();
     await page.waitForTimeout(400);
-    expect((await ch7.boundingBox())!.y).toBe(before);
-    // Leave the outline, and the branch you left folds away.
-    await page.mouse.move(900, 500);
-    await expect(ch1.locator('.lf-twist')).toHaveAttribute('aria-expanded', 'false');
+    await expect(twist(6)).toHaveAttribute('aria-expanded', 'true');
+
+    // A triangle is a peek: it holds while you stay, and the next jump ends it.
+    await twist(2).click();
+    await expect(twist(2)).toHaveAttribute('aria-expanded', 'true');
+    await chapters.nth(9).locator('.lf-item').click();
+    await expect(twist(9)).toHaveAttribute('aria-expanded', 'true');
+    await expect(twist(2)).toHaveAttribute('aria-expanded', 'false');
+
+    // Expand all is not a peek: a jump keeps it.
+    await sheet.locator('[data-lf-all]').click();
+    await chapters.nth(3).locator('.lf-item').click();
+    await page.waitForTimeout(400);
+    await expect(twist(0)).toHaveAttribute('aria-expanded', 'true');
+    await expect(sheet.locator('[data-lf-all]')).toHaveText('Collapse all');
   });
 
   test('a jump brings the heading to the top and puts the caret in it', async ({ page }) => {
@@ -187,8 +204,12 @@ test.describe('the long-form lab', () => {
     const hits = sheet.locator('.lf-hit');
     await expect(sheet.locator('[data-lf-hits-count]')).toHaveText(/^\d+ matches in \d+ sections$/);
     expect(await hits.count()).toBeGreaterThan(1);
-    // Every result row is labelled with its chapter, because headings repeat.
-    await expect(sheet.locator('.lf-hit-where').first()).toContainText('›');
+    // Results sit under their chapter and section, as headings, because
+    // headings repeat — and each chapter is named once, not on every group.
+    await expect(sheet.locator('.lf-hit-chapter').first()).toBeVisible();
+    await expect(sheet.locator('.lf-hit-section').first()).toBeVisible();
+    const chapterNames = await sheet.locator('.lf-hit-chapter').allTextContents();
+    expect(new Set(chapterNames).size).toBe(chapterNames.length);
 
     await page.keyboard.press('Enter');
     await expect(sheet.locator('[data-lf-hits-count]')).toHaveText(/^1 of \d+$/);
@@ -198,6 +219,21 @@ test.describe('the long-form lab', () => {
 
     await hits.nth(3).click();
     await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('upstream');
+  });
+
+  test('the × clears the search and keeps you in the field', async ({ page }) => {
+    const sheet = await open(page, '?piece=book');
+    const find = sheet.locator('[data-lf-find]');
+    const x = sheet.locator('[data-lf-clear]');
+    await expect(x).toBeHidden();
+    await find.fill('upstream');
+    await expect(x).toBeVisible();
+    await expect(sheet.locator('[data-lf-kbd]')).toBeHidden();
+    await x.click();
+    await expect(find).toHaveValue('');
+    await expect(find).toBeFocused();
+    await expect(sheet.locator('.lf-list')).toBeVisible();
+    await expect(sheet.locator('[data-lf-kbd]')).toBeVisible();
   });
 
   test('Escape in find goes back to writing, and leaves the sheet open', async ({ page }) => {

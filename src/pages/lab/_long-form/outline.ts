@@ -346,9 +346,9 @@ function windowOf(m: Match, ctx = 44): { segs: (Seg & { stop: boolean })[]; lead
  *
  * Grouped under the section each match is in, in document order — the house
  * rule (components/admin/SearchResults.astro: "grouped, not ranked"). A group
- * is labelled with its section AND its top-level ancestor when they differ,
- * because headings repeat: the book has a "First, the evidence" in most
- * chapters, and a label without its chapter is not an address.
+ * sits under its chapter as well as its section, because headings repeat: the
+ * book has a "First, the evidence" in most chapters, and a section without
+ * its chapter is not an address.
  *
  * ⚠ ONE ROW PER MATCH, NOT PER PARAGRAPH. The fragment manager merges nearby
  * matches into one window because a row there is a PIECE. Here a row is a
@@ -370,21 +370,55 @@ export function renderHits(
   cap = 150,
 ): string {
   const frag = document.createDocumentFragment();
-  const sections = new Set(matches.map(sectionOf)).size;
+  const perSection = new Map<number, number>();
+  for (const m of matches) perSection.set(sectionOf(m), (perSection.get(sectionOf(m)) ?? 0) + 1);
+  const sections = perSection.size;
 
   let group: HTMLOListElement | null = null;
   let last = -2;
+  let lastTop = -2;
   matches.slice(0, cap).forEach((m, n) => {
     const sec = sectionOf(m);
     if (sec !== last || !group) {
       last = sec;
       const li = document.createElement('li');
       li.className = 'lf-hit-group';
-      const where = document.createElement('p');
-      where.className = 'lf-hit-where';
-      where.textContent = label(entries, sec);
+      /*
+        ⚠ THE RESULTS ARE A SMALL OUTLINE, NOT A LIST WITH CAPTIONS. Round two
+        labelled each group "Chapter › Section" in the same small grey as the
+        sentences under it, and Michael: *"can the headings be more distinctive
+        than the results? right now they blend in too much."* So each level
+        reads as what it is — the chapter as the outline's own top row does,
+        once per chapter rather than on every group; the section beneath it;
+        the sentences indented under both on a rule. The count rides on the
+        deepest heading, so you can see where the matches cluster.
+      */
+      const path = sec >= 0 ? pathOf(entries, sec).reverse() : [];
+      const top = path[0] ?? -1;
+      const heads: HTMLElement[] = [];
+      if (top !== lastTop) {
+        lastTop = top;
+        li.classList.add('lf-hit-group--chapter');
+        const h = document.createElement('p');
+        h.className = 'lf-hit-chapter';
+        h.textContent = top >= 0 ? entries[top].text : 'Before the first heading';
+        heads.push(h);
+      }
+      if (path.length > 1) {
+        const h = document.createElement('p');
+        h.className = 'lf-hit-section';
+        h.textContent = path
+          .slice(1)
+          .map((i) => entries[i].text)
+          .join(' › ');
+        heads.push(h);
+      }
+      const n = document.createElement('span');
+      n.className = 'lf-hit-n';
+      n.textContent = String(perSection.get(sec) ?? 0);
+      heads[heads.length - 1]?.append(n);
       group = document.createElement('ol');
-      li.append(where, group);
+      li.append(...heads, group);
       frag.append(li);
     }
     const w = windowOf(m);
@@ -424,13 +458,6 @@ export function renderHits(
         sections === 1 ? 'section' : 'sections'
       }`
     : 'No matches';
-}
-
-function label(entries: Entry[], i: number): string {
-  if (i < 0) return 'Before the first heading';
-  const path = pathOf(entries, i);
-  const top = entries[path[path.length - 1]];
-  return top === entries[i] ? top.text : `${top.text} › ${entries[i].text}`;
 }
 
 /**
@@ -541,9 +568,17 @@ export function renderOutline(list: HTMLElement, entries: Entry[]): void {
  * by hand — the nearest row you CAN see carries the mark instead, so the
  * outline never loses you.
  */
-export function applyTree(list: HTMLElement, entries: Entry[], open: (i: number) => boolean, current: number): void {
+export function applyTree(
+  list: HTMLElement,
+  entries: Entry[],
+  open: (i: number) => boolean,
+  current: number,
+  animate = false,
+): void {
   const shown: boolean[] = [];
-  const rows = list.querySelectorAll<HTMLElement>('.lf-row');
+  const rows = [...list.querySelectorAll<HTMLElement>('.lf-row')];
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const before = animate && !reduce ? rows.map((r) => (r.hidden ? null : r.getBoundingClientRect().top)) : null;
   entries.forEach((e, i) => {
     shown[i] = e.parent < 0 || (shown[e.parent] && open(e.parent));
     const row = rows[i];
@@ -554,6 +589,41 @@ export function applyTree(list: HTMLElement, entries: Entry[], open: (i: number)
   let mark = current;
   while (mark >= 0 && !shown[mark]) mark = entries[mark].parent;
   markCurrent(list, mark);
+  if (before) slide(rows, before);
+}
+
+/**
+ * FLIP: every row that stayed slides from where it was to where it is now;
+ * a row that has just appeared fades in once the rows around it have mostly
+ * moved out of its way.
+ *
+ * ⚠ THIS IS WHAT MAKES THE ACCORDION BEARABLE. Clicking chapter 7 while
+ * chapter 1 is open folds chapter 1, and chapter 7 — the row you just clicked
+ * — moves up out from under your pointer. Round two tried keeping every
+ * branch open while the pointer was in the outline, and Michael wanted the
+ * old chapter to fold on the click (*"clicking a higher level should collapse
+ * that old one and open the children of the new one"*). The move can't be
+ * avoided — the rail is usually scrolled to its top, so there is no scroll
+ * left to compensate with — but it can be WATCHED: a row that glides 180ms to
+ * its new place is a row the eye follows; a row that teleports is a row you
+ * lose. Measured AFTER `markCurrent`, because keeping the current row in view
+ * can scroll the box, and that is part of the move too.
+ */
+function slide(rows: HTMLElement[], before: (number | null)[]): void {
+  rows.forEach((r, i) => {
+    if (r.hidden) return;
+    const was = before[i];
+    if (was === null) {
+      r.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
+      return;
+    }
+    const dy = was - r.getBoundingClientRect().top;
+    if (Math.abs(dy) > 0.5)
+      r.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], {
+        duration: 180,
+        easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)',
+      });
+  });
 }
 
 /** Mark entry `i` current in `list`, and keep it in view inside the list only. */
