@@ -51,9 +51,11 @@
     R3 · A BOOK FOR READERS: one long page, or one chapter per page with
            Previous / Next — ⚠ THE AUTHOR'S CHOICE, PER PIECE, not the
            reader's (Michael: *"from the backend, choose for the public
-           frontend whether it's chapter view or whole scroll"*). The writing
-           bench sets it under Publish… and "Read it ↗" sends it; the strip's
-           "Readers get" stands in for it here. The apparatus (subjects, share, related —
+           frontend whether it's chapter view or whole scroll"*). ⚠ IT IS THE
+           WRITING BENCH'S OWN VIEW SWITCH — one setting for how the piece is
+           written and how it is read (*"it should be one and the same"*,
+           2026-12-05) — and "Read it ↗" sends it; the strip's "Readers get"
+           stands in for it here, to compare. The apparatus (subjects, share, related —
            FragmentStrip) closes the WHOLE work, so it appears after the last
            chapter only (ADR 0023: the apparatus closes the reading).
     R4 · A LINK TO A SECTION: hover a heading for `#`, which copies a link
@@ -289,7 +291,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       b.hasChapters && (
         <label
           class="lfr-field"
-          title="The piece's own setting — in the writing bench it is under Publish…, and Read it ↗ brings it here"
+          title="The piece's own setting — in the writing bench it is the view switch by OUTLINE, and Read it ↗ brings it here"
         >
           <span>Readers get</span>
           <select name="book">

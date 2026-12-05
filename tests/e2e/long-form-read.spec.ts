@@ -119,8 +119,9 @@ test.describe('the long-form lab · reading', () => {
     await read.close();
 
     // A chapter per page: on chapter 9's page, at that section.
-    await sheet.locator('[data-lf-publish]').click();
-    await sheet.locator('input[name="lf-format"][value="chapters"]').check();
+    // The view you write in is how readers get it: one chapter at a time.
+    await sheet.locator('[data-view="chapter"]').click();
+    await page.waitForTimeout(300);
     [read] = await Promise.all([context.waitForEvent('page'), sheet.locator('[data-lf-read]').click()]);
     await read.waitForLoadState();
     await expect(read.locator('[data-lfr-page] article > h1')).toHaveText(/^9\. /);

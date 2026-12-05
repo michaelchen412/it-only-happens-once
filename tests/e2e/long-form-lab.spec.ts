@@ -282,7 +282,7 @@ test.describe('the long-form lab', () => {
 
     test('is remembered per piece', async ({ page }) => {
       // Michael: "Ideally its saved per [piece] because its unlikely to be
-      // frequently changed."
+      // frequently changed." And it is how readers get the piece too.
       let sheet = await openInChapters(page);
       await expect(sheet.locator('[data-view="chapter"]')).toHaveAttribute('aria-pressed', 'true');
       sheet = await open(page, '?piece=book');
@@ -399,31 +399,25 @@ test.describe('the long-form lab', () => {
     });
   });
 
-  test('Publish… sets how readers get the piece, and Read it carries it to the reading side', async ({
-    page,
-    context,
-  }) => {
-    // Michael: "from the backend, choose for the public frontend whether it's
-    // chapter view or whole scroll."
-    let sheet = await open(page, '?piece=blank');
-    await sheet.locator('[data-lf-publish]').click();
-    await expect(sheet.locator('input[name="lf-format"][value="chapters"]')).toBeDisabled();
-    await page.keyboard.press('Escape');
-    await expect(sheet.locator('#lf-publish-pop')).toBeHidden();
-    await expect(sheet).toHaveAttribute('open', '');
+  test('the view you write in is how readers get it — one setting, carried by Read it', async ({ page, context }) => {
+    // Michael: "I think it should be one and the same … I dont see any
+    // practical case where if I select one way for the reader, I wouldnt want
+    // to work on it in the same way."
+    let sheet = await open(page, '?piece=book');
+    await expect(sheet.locator('[data-lf-publish], #lf-publish-pop')).toHaveCount(0); // no second control
+    await expect(sheet.locator('[data-view="chapter"]')).toHaveAttribute('title', /readers get a chapter per page/);
+    await sheet.locator('[data-view="chapter"]').click();
+    let [read] = await Promise.all([context.waitForEvent('page'), sheet.locator('[data-lf-read]').click()]);
+    await read.waitForLoadState();
+    await expect(read.locator('select[name="book"]')).toHaveValue('chapters');
+    await expect(read.locator('[data-lfr-page] article > h1')).toHaveText(/^1\. /);
+    await read.close();
 
     sheet = await open(page, '?piece=book');
-    await sheet.locator('[data-lf-publish]').click();
-    await sheet.locator('input[name="lf-format"][value="chapters"]').check();
-    const [read] = await Promise.all([context.waitForEvent('page'), sheet.locator('[data-lf-read]').click()]);
+    await sheet.locator('[data-view="whole"]').click();
+    [read] = await Promise.all([context.waitForEvent('page'), sheet.locator('[data-lf-read]').click()]);
     await read.waitForLoadState();
-    // A chapter per page: the first chapter's heading is the page's title.
-    await expect(read.locator('[data-lfr-page] article > h1')).toHaveText(/^1\. /);
-    await expect(read.locator('select[name="book"]')).toHaveValue('chapters');
-    // Remembered for the piece (in this browser, standing in for a column).
-    sheet = await open(page, '?piece=book');
-    await sheet.locator('[data-lf-publish]').click();
-    await expect(sheet.locator('input[name="lf-format"][value="chapters"]')).toBeChecked();
+    await expect(read.locator('[data-lfr-page] .reading > h2')).toHaveCount(13);
   });
 
   test('a heading typed into a blank piece brings the column in', async ({ page }) => {

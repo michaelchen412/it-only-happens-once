@@ -55,8 +55,8 @@
            Markdown is how words leave, and closing the tab with edits asks
            first.
     NOT  · the tabs and ⋯. Drawn so the command row is its real width, and
-           inert. Publish… opens ONE setting — how readers get the piece —
-           and nothing else of the real dialog (see `data-lf-publish`).
+           inert. Publish… too: how readers get the piece is the outline's
+           view switch, not a setting of the dialog (see `viewKey`).
 */
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import EditorToolbar from '../../../components/admin/EditorToolbar.astro';
@@ -208,53 +208,9 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
             <span id="ws-count" class="text-whisper whitespace-nowrap tabular-nums" data-lf-words></span>
             <span id="ws-status-text" data-lf-status>Lab · nothing saves</span>
           </div>
-          {
-            /* HOW READERS GET THE PIECE — one page, or a chapter per page.
-              Michael, 2026-12-04: *"we also likely should from the backend,
-              choose for the public frontend whether it's chapter view or
-              whole scroll."* So it is the AUTHOR's choice, per piece, and
-              unlike the editor's own Whole / One chapter (per device, for
-              the writer) it changes what every reader sees.
-
-              ⚠ UNDER PUBLISH…, which is the bench's proposal for where it
-              ships: it is a decision about how the piece is PUBLISHED, made
-              at the moment you are already deciding that, by the person who
-              makes it. The rest of the real dialog is not here. In the lab
-              the choice lives in this browser (it would be a column on the
-              piece), and "Read it ↗" carries it to the reading bench. */
-          }
-          <div class="lf-publish">
-            <button
-              type="button"
-              class="btn btn-primary btn-sm normal-case"
-              data-lf-publish
-              aria-expanded="false"
-              aria-controls="lf-publish-pop"
-            >
-              Publish…
-            </button>
-            <div
-              id="lf-publish-pop"
-              class="lf-publish-pop"
-              hidden
-              role="dialog"
-              aria-label="How readers get this piece"
-            >
-              <p class="lf-pp-title">Readers get</p>
-              <label class="lf-pp-opt">
-                <input type="radio" name="lf-format" value="whole" checked />
-                <span><b>One page</b> — the whole piece, scrolled</span>
-              </label>
-              <label class="lf-pp-opt">
-                <input type="radio" name="lf-format" value="chapters" />
-                <span><b>A chapter per page</b> — with Previous and Next</span>
-              </label>
-              <p class="lf-pp-note" data-lf-pp-note></p>
-              <p class="lf-pp-lab">
-                LAB · only this one setting of the Publish dialog is here, and it is kept in this browser.
-              </p>
-            </div>
-          </div>
+          <button type="button" class="btn btn-primary btn-sm normal-case" aria-disabled="true" title="Not in the lab">
+            Publish…
+          </button>
           <button
             type="button"
             class="btn btn-ghost btn-sm"
@@ -319,15 +275,24 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                     *"it doesn't need to take up so much real estate"* — it is
                     set once per piece and then left alone, so it should be
                     findable, not prominent. Shown only when the piece has two
-                    or more top-level headings: never chrome on an essay. */
+                    or more top-level headings: never chrome on an essay.
+                    ⚠ AND IT IS HOW READERS GET THE PIECE TOO — one setting,
+                    not two (Michael, 2026-12-05; see `viewKey`). The tooltips
+                    say so, because it is the one place that decides it. */
                 }
-                <div class="lf-view" role="group" aria-label="How much of the piece to show" data-lf-view hidden>
+                <div
+                  class="lf-view"
+                  role="group"
+                  aria-label="How this piece is read — by you here, and by readers"
+                  data-lf-view
+                  hidden
+                >
                   <button
                     type="button"
                     data-view="whole"
                     aria-pressed="true"
-                    aria-label="Whole piece"
-                    title="Whole piece"
+                    aria-label="Whole piece — readers get one page"
+                    title="Whole piece — readers get one page"
                   >
                     <Icon name="ph:scroll" />
                   </button>
@@ -335,8 +300,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                     type="button"
                     data-view="chapter"
                     aria-pressed="false"
-                    aria-label="One chapter at a time"
-                    title="One chapter at a time"
+                    aria-label="One chapter at a time — readers get a chapter per page"
+                    title="One chapter at a time — readers get a chapter per page"
                   >
                     <Icon name="ph:book-open" />
                   </button>
@@ -435,60 +400,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   .lf-readout {
     color: var(--text-whisper);
     font-variant-numeric: tabular-nums;
-  }
-  .lf-publish {
-    position: relative;
-  }
-  .lf-publish-pop {
-    position: absolute;
-    z-index: 40;
-    top: calc(100% + 0.4rem);
-    right: 0;
-    width: 19rem;
-    padding: 0.9rem 1rem;
-    background: var(--color-base-100);
-    border: 1px solid var(--color-base-300);
-    border-radius: var(--radius-box);
-    box-shadow: 0 16px 40px -16px rgb(0 0 0 / 0.45);
-    font-family: var(--font-sans);
-    font-size: 0.8rem;
-    color: var(--text-muted);
-  }
-  .lf-publish-pop[hidden] {
-    display: none;
-  }
-  .lf-pp-title {
-    margin-bottom: 0.5rem;
-    font-size: 0.68rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-whisper);
-  }
-  .lf-pp-opt {
-    display: flex;
-    gap: 0.55rem;
-    align-items: baseline;
-    padding: 0.3rem 0;
-    cursor: pointer;
-  }
-  .lf-pp-opt b {
-    font-weight: 500;
-    color: var(--color-base-content);
-  }
-  .lf-pp-opt:has(input:disabled) {
-    opacity: 0.55;
-    cursor: default;
-  }
-  .lf-pp-note:not(:empty) {
-    margin-top: 0.4rem;
-    color: var(--text-faint);
-  }
-  .lf-pp-lab {
-    margin-top: 0.75rem;
-    padding-top: 0.6rem;
-    border-top: 1px dashed color-mix(in oklab, var(--color-warning) 50%, transparent);
-    font-size: 0.7rem;
-    color: var(--text-whisper);
   }
   .lf-btn {
     color: var(--text-muted);
@@ -982,26 +893,29 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       remember();
     }
     /*
-      ⚠ REMEMBERED PER PIECE, NOT PER VISIT. Michael: *"Ideally its saved per
-      [piece] because its unlikely to be frequently changed."* A book is
-      written in chapters for months; an essay never is — so the choice
-      belongs to the piece, and opening the book should open it the way you
-      left it. The first build kept it in the URL, which forgot it the moment
-      you arrived any other way.
+      ⚠ ONE SETTING, PER PIECE: HOW YOU WRITE IT IS HOW READERS GET IT.
+      Michael, 2026-12-05: *"I think it should be one and the same, so as to
+      not confuse the implementation and also because I dont see any practical
+      case where if I select one way for the reader, I wouldnt want to work on
+      it in the same way."* So Whole piece here means readers get one page, and
+      One chapter at a time means they get a chapter per page — the author
+      sets it once, and a reader never has to.
 
-      And PER DEVICE, which is the shipped design too, not a lab shortcut —
-      Michael: *"per device makes sense, e.g. it may make more sense to use a
-      different view on mobile."* So localStorage keyed by the piece. The
-      alternative that lost was a column on `fragments`, following the piece
-      everywhere: it would have needed the same exemption from
-      `fragments_set_updated_at` that `music_url` has
-      (`music_is_not_an_edit.sql`), or flipping the view would have stamped
-      the book "updated" and tripped the sheet's conflict check.
+      It replaces two settings that came before it: this switch remembered per
+      DEVICE (*"it may make more sense to use a different view on mobile"*,
+      2026-12-04) and a separate "Readers get" under Publish…. Both are gone —
+      one choice, kept with the piece.
+
+      In the lab it lives in this browser; shipped, it is a column on the
+      piece, exempt from `fragments_set_updated_at` the way `music_url` is
+      (`music_is_not_an_edit.sql`), so flipping it neither stamps the piece
+      "Updated" nor trips the sheet's conflict check. Michael's say-so is owed
+      for that migration.
     */
-    const viewKey = `lf-view:${data.key}`;
+    const viewKey = `lf-format:${data.key}`;
     function storedView(): 'whole' | 'chapter' {
       try {
-        return localStorage.getItem(viewKey) === 'chapter' ? 'chapter' : 'whole';
+        return localStorage.getItem(viewKey) === 'chapters' ? 'chapter' : 'whole';
       } catch {
         return 'whole';
       }
@@ -1011,7 +925,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         .querySelectorAll('button')
         .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
       try {
-        if (view === 'chapter') localStorage.setItem(viewKey, 'chapter');
+        if (view === 'chapter') localStorage.setItem(viewKey, 'chapters');
         else localStorage.removeItem(viewKey);
       } catch {
         // Private window or blocked storage: the switch still works, it just isn't remembered.
@@ -1380,64 +1294,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         .markdown.serializer;
       return ser.serialize(join(parts));
     }
-    // ── Publish…: how readers get the piece ─────────────────────────────────
-    const pubBtn = $<HTMLButtonElement>('[data-lf-publish]');
-    const pubPop = $<HTMLElement>('#lf-publish-pop');
-    const pubNote = $<HTMLElement>('[data-lf-pp-note]');
-    const formatKey = `lf-format:${data.key}`;
-    const radios = [...pubPop.querySelectorAll<HTMLInputElement>('input[name="lf-format"]')];
-    function readerFormat(): 'whole' | 'chapters' {
-      return radios.find((r) => r.checked)?.value === 'chapters' ? 'chapters' : 'whole';
-    }
-    /** A chapter per page needs chapters: two or more top-level headings. */
-    function formatAvailable(): boolean {
-      return view === 'chapter' || entries.filter((e) => e.depth === 0 && !e.key.endsWith('|opening')).length >= 2;
-    }
-    try {
-      if (localStorage.getItem(formatKey) === 'chapters') radios.forEach((r) => (r.checked = r.value === 'chapters'));
-    } catch {
-      // Storage blocked: the setting still works for this visit.
-    }
-    radios.forEach((r) =>
-      r.addEventListener('change', () => {
-        try {
-          if (readerFormat() === 'chapters') localStorage.setItem(formatKey, 'chapters');
-          else localStorage.removeItem(formatKey);
-        } catch {
-          // As above.
-        }
-      }),
-    );
-    function openPub() {
-      const ok = formatAvailable();
-      radios.forEach((r) => (r.disabled = !ok));
-      pubNote.textContent = ok
-        ? ''
-        : 'Needs two or more top-level headings — until then this piece is one page either way.';
-      pubPop.hidden = false;
-      pubBtn.setAttribute('aria-expanded', 'true');
-      (radios.find((r) => r.checked) ?? radios[0]).focus();
-    }
-    function hidePub(refocus = false) {
-      if (pubPop.hidden) return;
-      pubPop.hidden = true;
-      pubBtn.setAttribute('aria-expanded', 'false');
-      if (refocus) pubBtn.focus();
-    }
-    pubBtn.addEventListener('click', () => (pubPop.hidden ? openPub() : hidePub()));
-    d.addEventListener('pointerdown', (e) => {
-      if (!pubPop.hidden && !pubPop.contains(e.target as Node) && !pubBtn.contains(e.target as Node)) hidePub();
-    });
-    d.addEventListener('keydown', (e) => {
-      // Escape closes the popover and only the popover — the same two halves
-      // as the find field's Escape (see there for `swallowCancel`).
-      if (e.key !== 'Escape' || pubPop.hidden) return;
-      e.preventDefault();
-      hidePub(true);
-      swallowCancel = true;
-      setTimeout(() => (swallowCancel = false));
-    });
-
     $<HTMLButtonElement>('[data-lf-read]').addEventListener('click', () => {
       const f = $<HTMLFormElement>('[data-lf-readform]');
       (f.elements.namedItem('piece') as HTMLInputElement).value = data.key;
@@ -1445,7 +1301,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         '#ws-panel-doc input[name="title"]',
       ).value;
       (f.elements.namedItem('body') as HTMLInputElement).value = wholeMarkdown();
-      (f.elements.namedItem('book') as HTMLInputElement).value = formatAvailable() ? readerFormat() : 'whole';
+      // How readers get it: the view you are writing it in (see `viewKey`).
+      (f.elements.namedItem('book') as HTMLInputElement).value = view === 'chapter' ? 'chapters' : 'whole';
       /*
         WHERE YOU ARE, so reading starts at what you were writing (found in the
         2026-12-05 review: it always opened at the top — chapter one, from
