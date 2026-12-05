@@ -792,6 +792,19 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     content: '·';
     margin: 0 0.45em;
   }
+  /* H4 (step 3 · W6) — the writing bench's rule, word for word; the reason it
+     is italic is there. `body:has(.lfr)` so the Reader sheet, which is not
+     inside `.lfr`, gets it too. Shipped, it is one rule in app.css. */
+  body:has(.lfr) .reading h4 {
+    font-family: var(--font-serif);
+    font-style: italic;
+    font-weight: 400;
+    font-size: 1.2rem;
+    line-height: 1.4;
+    margin-top: 1.5em;
+    margin-bottom: 0.3em;
+    color: var(--color-base-content);
+  }
   .lfr-of-work {
     margin-bottom: 0.6rem;
     font-family: var(--font-sans);

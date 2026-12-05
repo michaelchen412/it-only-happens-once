@@ -420,6 +420,184 @@ test.describe('the long-form lab', () => {
     await expect(read.locator('[data-lfr-page] .reading > h2')).toHaveCount(13);
   });
 
+  test.describe('shaping a long piece (step 3)', () => {
+    /**
+     * The piece's headings in order, each with the start of the block after
+     * it — so a moved section is checked to have taken its BODY along, not
+     * just its title.
+     */
+    const outline = (sheet: Locator) =>
+      sheet
+        .locator('#ws-editor .tiptap-doc')
+        .evaluate((doc) =>
+          [...doc.children]
+            .filter((c) => /^H[1-6]$/.test(c.tagName))
+            .map(
+              (c) =>
+                `${c.tagName.toLowerCase()} ${c.textContent?.trim()} | ${c.nextElementSibling?.textContent?.slice(0, 40)}`,
+            ),
+        );
+    /** [start, end) of the section at `i` in such a list: the heading and everything deeper after it. */
+    function sectionAt(list: string[], i: number): [number, number] {
+      const lvl = (s: string) => Number(s[1]);
+      let j = i + 1;
+      while (j < list.length && lvl(list[j]) > lvl(list[i])) j++;
+      return [i, j];
+    }
+    /** `list` with the section at `i` and the one after it swapped. */
+    function swapped(list: string[], i: number) {
+      const [a0, a1] = sectionAt(list, i);
+      const [, b1] = sectionAt(list, a1);
+      return [...list.slice(0, a0), ...list.slice(a1, b1), ...list.slice(a0, a1), ...list.slice(b1)];
+    }
+    const headings = (sheet: Locator) => sheet.locator('#ws-editor .tiptap-doc > :is(h2,h3,h4)');
+    const next = (el: Locator) => el.locator('xpath=following-sibling::*[1]');
+
+    test('Alt+↓ on a row moves its section past the next, sub-sections and all; ⌘Z puts it back', async ({ page }) => {
+      const writes: string[] = [];
+      page.on('request', (r) => {
+        if (r.url().includes('/_actions/')) writes.push(r.url());
+      });
+      const sheet = await open(page, '?piece=book');
+      const before = await outline(sheet);
+      const row = sheet.locator('.lf-item[data-i="1"]'); // chapter 1's first section
+      const name = (await row.textContent())!.trim();
+      await row.focus();
+      await page.keyboard.press('Alt+ArrowDown');
+      await expect.poll(() => outline(sheet)).toEqual(swapped(before, 1));
+      await expect(sheet.locator('[data-lf-status]')).toHaveText(`Moved “${name}”`);
+      // Focus travelled with the row, so Alt+↓ can keep walking it.
+      await expect(page.locator(':focus')).toHaveText(name);
+      // ⌘Z from the outline, where the move was made.
+      await page.keyboard.press(`${mod}+KeyZ`);
+      await expect.poll(() => outline(sheet)).toEqual(before);
+      expect(writes, 'moving is an edit in the tab, never a write').toEqual([]);
+    });
+
+    test('a row dragged in the outline lands where the line shows, keeping its level', async ({ page }) => {
+      const sheet = await open(page, '?piece=book');
+      const before = await outline(sheet);
+      const [a0, a1] = sectionAt(before, 1);
+      const ch3 = sheet.locator('.lf-row[style*="--depth: 0"]').nth(2);
+      await sheet.locator('.lf-row[data-i="1"]').dragTo(ch3, { targetPosition: { x: 60, y: 2 } });
+      await expect.poll(() => outline(sheet)).not.toEqual(before);
+      const after = await outline(sheet);
+      // In front of chapter 3 = the LAST section of chapter 2, still an H3.
+      const at3 = after.findIndex((s) => s.startsWith('h2 3. '));
+      expect(after.slice(at3 - (a1 - a0), at3)).toEqual(before.slice(a0, a1));
+      expect(after).toHaveLength(before.length);
+      await expect(sheet.locator('[data-lf-drop]')).toBeHidden();
+    });
+
+    test('Alt+↑ in a heading moves its section and keeps the heading under your eyes', async ({ page }) => {
+      const sheet = await open(page, '?piece=book');
+      const before = await outline(sheet);
+      const [, second] = sectionAt(before, 1); // chapter 1's second section
+      // A paragraph is not a handle: Alt+↑ there leaves the structure alone.
+      await next(headings(sheet).nth(1)).click();
+      await page.keyboard.press('Alt+ArrowUp');
+      await page.waitForTimeout(150);
+      expect(await outline(sheet)).toEqual(before);
+
+      await sheet.locator(`.lf-item[data-i="${second}"]`).click(); // jump there: the caret lands in it
+      const h = headings(sheet).nth(second);
+      const name = (await h.textContent())!.trim();
+      const caretIn = () =>
+        page.evaluate(() => {
+          const n = window.getSelection()?.anchorNode;
+          return (n instanceof Element ? n : n?.parentElement)?.closest('h3')?.textContent?.trim();
+        });
+      // The caret is placed when the glide ends — so this waits for the landing.
+      await expect.poll(caretIn).toBe(name);
+      const y = await offsetInScroller(sheet, h);
+      expect(y).toBeLessThan(80);
+      await page.keyboard.press('Alt+ArrowUp');
+      await expect.poll(() => outline(sheet)).toEqual(swapped(before, 1));
+      const moved = headings(sheet).nth(1);
+      await expect(moved).toHaveText(name);
+      expect(Math.abs((await offsetInScroller(sheet, moved)) - y)).toBeLessThanOrEqual(2);
+      expect(await caretIn()).toBe(name);
+    });
+
+    test('one chapter at a time: chapters trade places as chapters, and ⌘Z puts them back', async ({ page }) => {
+      const sheet = await open(page, '?piece=book');
+      await sheet.locator('[data-view="chapter"]').click();
+      const chapters = sheet.locator('.lf-row[style*="--depth: 0"] .lf-item');
+      const before = (await chapters.allTextContents()).map((s) => s.trim());
+      await chapters.nth(1).focus();
+      await page.keyboard.press('Alt+ArrowDown');
+      await expect(chapters).toHaveText([before[0], before[2], before[1], ...before.slice(3)]);
+      // The chapter in the editor is untouched; the page after it is not.
+      await expect(sheet.locator('#ws-editor .tiptap-doc > h2')).toHaveText(before[0]);
+      await expect(sheet.locator('[data-lf-turn-to="next"] [data-lf-turn-title]')).toHaveText(before[2]);
+      await page.keyboard.press(`${mod}+KeyZ`);
+      await expect(chapters).toHaveText(before);
+    });
+
+    test('one chapter at a time: only the chapter in front of you lends out its sections', async ({ page }) => {
+      const sheet = await open(page, '?piece=book');
+      await sheet.locator('[data-view="chapter"]').click();
+      await sheet.locator('[data-lf-all]').click();
+      const firstSection = (ch: number) =>
+        sheet.locator('.lf-row[style*="--depth: 0"]').nth(ch).locator('xpath=following-sibling::li[1]');
+      await expect(firstSection(0)).toHaveAttribute('draggable', 'true');
+      await expect(firstSection(2)).not.toHaveAttribute('draggable', 'true');
+      // Every chapter row can move, as a chapter.
+      await expect(sheet.locator('.lf-row[style*="--depth: 0"]').nth(2)).toHaveAttribute('draggable', 'true');
+    });
+
+    test('Focus folds every other section to its heading, follows you, and gives back your place', async ({ page }) => {
+      const sheet = await open(page, '?piece=book');
+      const h2s = sheet.locator('#ws-editor .tiptap-doc > h2');
+      const focus = sheet.locator('[data-lf-focus]');
+      await focus.click();
+      await expect(focus).toHaveAttribute('aria-pressed', 'true');
+      // A row clicked in focus is the section in focus, at its own level.
+      await sheet.locator('.lf-row[style*="--depth: 0"]').nth(2).locator('.lf-item').click();
+      await expect(next(h2s.nth(2))).toBeVisible();
+      await expect(next(h2s.nth(1))).toBeHidden();
+      await expect(next(h2s.nth(3))).toBeHidden();
+      await expect(h2s.nth(3)).toBeVisible(); // folded to its heading, not gone
+      expect(await h2s.nth(3).evaluate((el) => getComputedStyle(el).opacity)).toBe('0.5');
+
+      // ⌘A selects the section in focus — never text folded out of sight.
+      await next(h2s.nth(2)).click();
+      await page.keyboard.press(`${mod}+KeyA`);
+      const picked = await page.evaluate(() => window.getSelection()!.toString());
+      expect(picked.startsWith((await h2s.nth(2).textContent())!.trim())).toBe(true);
+      expect(picked).not.toContain((await h2s.nth(3).textContent())!.trim());
+
+      // Step onto another chapter's heading, and that chapter is in focus.
+      await h2s.nth(4).click();
+      await expect(next(h2s.nth(4))).toBeVisible();
+      await expect(next(h2s.nth(2))).toBeHidden();
+
+      // Off: everything back, and the heading you were at has not moved on screen.
+      const y = await offsetInScroller(sheet, h2s.nth(4));
+      await focus.click();
+      await expect(focus).toHaveAttribute('aria-pressed', 'false');
+      await expect(next(h2s.nth(2))).toBeVisible();
+      expect(Math.abs((await offsetInScroller(sheet, h2s.nth(4))) - y)).toBeLessThanOrEqual(2);
+    });
+
+    test('H4 is a button, nests under H3 in the outline, and does not read as body text', async ({ page }) => {
+      const sheet = await open(page, '?piece=blank');
+      await sheet.locator('#ws-editor .tiptap-doc').click();
+      await page.keyboard.type('### A section');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('A smaller part');
+      const h4 = sheet.locator('#ws-toolbar [data-cmd="lf-h4"]');
+      await expect(h4).toHaveAttribute('aria-pressed', 'false');
+      await h4.click();
+      const el = sheet.locator('#ws-editor .tiptap-doc > h4');
+      await expect(el).toHaveText('A smaller part');
+      await expect(h4).toHaveAttribute('aria-pressed', 'true');
+      await expect(sheet.locator('.lf-row')).toHaveCount(2);
+      await expect(sheet.locator('.lf-row').nth(1)).toHaveAttribute('style', /--depth:\s*1/);
+      expect(await el.evaluate((n) => getComputedStyle(n).fontStyle)).toBe('italic');
+    });
+  });
+
   test('a heading typed into a blank piece brings the column in', async ({ page }) => {
     const sheet = await open(page, '?piece=blank');
     await expect(sheet.locator('.lf-rail')).toBeHidden();

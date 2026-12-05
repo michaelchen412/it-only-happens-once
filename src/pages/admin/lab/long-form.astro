@@ -106,6 +106,12 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       <kbd>Ctrl+F</kbd> in the sheet) that lists every match with its sentence around it. Jumps take the same quarter-second
       however far they go.
     </p>
+    <p class="lf-quiet">
+      <b>Step 3 · shaping.</b> Drag a row in the outline by its <span aria-hidden="true">⋮⋮</span> to move that section with
+      everything under it, or <kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd> on a row or with the caret in a heading; <kbd>⌘Z</kbd>
+      puts it back. The frame beside the view icons focuses on the section you are in and folds the rest to their headings.
+      And there is an <b>H4</b>.
+    </p>
     <button type="button" class="btn btn-primary btn-sm mt-4 normal-case" data-lf-open>Open the sheet</button>
   </div>
 
@@ -306,12 +312,32 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                     <Icon name="ph:book-open" />
                   </button>
                 </div>
+                {
+                  /* FOCUS (step 3 · W5): every section but the one you are in
+                    folds to its heading. Beside the view switch because it is
+                    the same kind of choice — how much of the piece is in front
+                    of you — and as small, for the same reason. It follows you:
+                    step onto another heading and that section is the one in
+                    focus. */
+                }
+                <button
+                  type="button"
+                  class="lf-focus"
+                  aria-pressed="false"
+                  aria-label="Focus on the section you’re in"
+                  title="Focus on the section you’re in — fold the rest to their headings"
+                  data-lf-focus
+                >
+                  <Icon name="ph:frame-corners" />
+                </button>
                 <span class="lf-tools-find" data-lf-hits-count></span>
                 <button type="button" class="lf-all" data-lf-all hidden>Expand all</button>
               </div>
             </div>
             <div class="lf-rail-body" data-lf-scrollbox>
               <ol class="lf-list" data-lf-tree></ol>
+              {/* Where a dragged section will land (step 3 · W4), indented to its own level. */}
+              <div class="lf-drop" data-lf-drop hidden aria-hidden="true"></div>
               <div class="lf-hits" data-lf-hits hidden aria-live="polite"></div>
             </div>
           </nav>
@@ -489,6 +515,105 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     color: var(--color-base-content);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
   }
+  /* ── Step 3: Focus, moving, H4 ────────────────────────────────────────────── */
+  .lf-focus {
+    display: grid;
+    place-items: center;
+    width: 1.45rem;
+    height: 1.3rem;
+    border-radius: var(--radius-field);
+    font-size: 0.85rem;
+    color: var(--text-whisper);
+  }
+  .lf-focus:hover {
+    color: var(--color-base-content);
+    background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+  }
+  .lf-focus[aria-pressed='true'] {
+    color: var(--color-primary);
+    background: color-mix(in oklab, var(--color-primary) 12%, transparent);
+  }
+  .lf-rail[data-mode='find'] .lf-focus {
+    display: none;
+  }
+  /* The grip: the house's ⋮⋮ (constellations, the composer), shown on hover
+     only and taking no width — the rail is narrow, and a column reserved for
+     a grip on every row would push every heading right for a gesture you make
+     now and then. The whole row drags; the grip says that it can. */
+  .lf-row[draggable='true'] {
+    position: relative;
+  }
+  /* The glyph is CSS, not text: as text it became part of the row's name —
+     "Notes⋮⋮" to a screen reader, and to anything reading the outline. */
+  .lf-grip::before {
+    content: '⋮⋮';
+  }
+  .lf-grip {
+    position: absolute;
+    right: 0.15rem;
+    top: 0.3rem;
+    font-size: 0.7rem;
+    letter-spacing: -0.1em;
+    color: var(--text-whisper);
+    cursor: grab;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  @media (hover: hover) {
+    .lf-row[draggable='true']:hover > .lf-grip {
+      opacity: 1;
+    }
+  }
+  .lf-row.is-dragging {
+    opacity: 0.4;
+  }
+  .lf-drop {
+    position: absolute;
+    left: calc(0.75rem + 1.25rem + var(--depth, 0) * 0.9rem);
+    right: 0.75rem;
+    height: 2px;
+    margin-top: -1px;
+    border-radius: 1px;
+    background: var(--color-primary);
+    pointer-events: none;
+  }
+  .lf-drop::before {
+    /* A dot at the start, so the line reads as an insertion point rather
+       than a rule, and its indent says the level the section keeps. */
+    content: '';
+    position: absolute;
+    left: -3px;
+    top: -2px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-primary);
+  }
+  .lf-drop[hidden] {
+    display: none;
+  }
+  /*
+    ⚠ H4 HAD NO STYLE ANYWHERE — in the editor or on the public page. The
+    reset strips every heading to body text, and app.css styles `.reading h2`
+    and `h3` only, so the book's H4s have been rendering as plain paragraphs
+    all along. Scoped to the lab's two benches here; shipping W6 means moving
+    this beside `.reading h3` in app.css (the reading bench carries the same
+    rule).
+    ⚠ ITALIC, NOT BOLD. The manifesto's paragraphs open with a bold claim — a
+    bold H4 at body size would be indistinguishable from one of them. Upright
+    serif is H2/H3's; a quiet italic at a touch over body size is the next step
+    down, and reads as a heading only because it stands on its own line.
+  */
+  .lf .reading h4 {
+    font-family: var(--font-serif);
+    font-style: italic;
+    font-weight: 400;
+    font-size: 1.2rem;
+    line-height: 1.4;
+    margin-top: 1.5em;
+    margin-bottom: 0.3em;
+    color: var(--color-base-content);
+  }
   .lf-turn {
     display: flex;
     gap: 1rem;
@@ -595,12 +720,28 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   import { countWords, minutesForWords } from '../../../lib/reading';
   import { MIN_SEARCH } from '../../../lib/search-highlight';
   import { freshState, join, reshaped, split, textOf, topLevel, type Part } from '../../lab/_long-form/chapters';
+  import { undoDepth } from '@tiptap/pm/history';
+  import { TextSelection } from '@tiptap/pm/state';
+  import {
+    focusAt,
+    focusCss,
+    focusRange,
+    moveSection,
+    reorder,
+    sectionOf as sectionSpan,
+    slotsFor,
+    stepSlot,
+    type Focus,
+    type Slot,
+  } from '../../lab/_long-form/moving';
   import {
     applyTree,
     clearMatches,
     entryAt,
     entryAtScroll,
     findAll,
+    flash,
+    glide,
     jumpTo,
     jumpToMatch,
     keepInBox,
@@ -611,6 +752,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     posAtReadingLine,
     renderHits,
     renderOutline,
+    stopGlide,
+    targetFor,
     type Entry,
     type Match,
   } from '../../lab/_long-form/outline';
@@ -674,6 +817,12 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     const viewBox = $<HTMLElement>('[data-lf-view]');
     const turn = $<HTMLElement>('[data-lf-turn]');
 
+    // Step 3 (`_long-form/moving.ts` has the design). The section in focus,
+    // or null; and the chapter moves ⌘Z can still take back (see
+    // `undoChapterMove`).
+    let inFocus: Focus | null = null;
+    const chapterMoves: { was: Part[]; part: Part; depth: number }[] = [];
+
     const handle = mountRichEditor({
       editorEl: $<HTMLElement>('#ws-editor'),
       toolbarRoot: $<HTMLElement>('#ws-toolbar'),
@@ -701,9 +850,17 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(refresh);
     }
+    /** Run a refresh that typing has queued NOW — a move must act on the outline as it is, not a frame ago. */
+    function flush() {
+      if (!frame) return;
+      cancelAnimationFrame(frame);
+      refresh();
+    }
     function refresh() {
+      frame = 0;
       entries = outlineAll();
       renderOutline(tree, entries);
+      addGrips();
       /*
         ⚠ NO OUTLINE, NO COLUMN — NOT EVEN A HINT. The first build said "No
         headings yet. Add one with H2 or H3…" in the margin, and the control
@@ -730,6 +887,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         : 'no headings';
       if (!jumping) current = whereReading();
       if (finding()) runFind(false);
+      applyFocus();
       paint();
     }
     function paint(animate = false) {
@@ -807,8 +965,20 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       active = k;
       const p = parts[k];
       editor.view.updateState(p.state ?? freshState(editor, p.doc));
+      // A focus is a position in the chapter you left; in the new one, the
+      // chapter itself is in focus (or its opening) until you step elsewhere.
+      if (inFocus) inFocus = focusAt(ownOutline(), 0, 0);
       scroller.scrollTop = 0;
       refresh();
+    }
+    /**
+     * Put the editor's chapter back into the book. False when it stopped being
+     * exactly one chapter (see `turnTo`) — the caller must re-cut first.
+     */
+    function stash(): boolean {
+      parts[active].doc = editor.state.doc;
+      parts[active].state = editor.state;
+      return topLevel(parts.map((p) => p.doc)) === cutTop && !reshaped(editor.state.doc, parts[active].opening, cutTop);
     }
     /**
      * Put chapter `k` in the editor. Returns false when the book had to be cut
@@ -823,16 +993,15 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
      * is the honest price of the structure changing under it — and rare.
      */
     function turnTo(k: number): boolean {
-      parts[active].doc = editor.state.doc;
-      parts[active].state = editor.state;
-      const top = topLevel(parts.map((p) => p.doc));
-      if (top === cutTop && !reshaped(editor.state.doc, parts[active].opening, top)) {
+      if (stash()) {
         load(k);
         return true;
       }
+      const top = topLevel(parts.map((p) => p.doc));
       const anchor = parts[k]?.doc.firstChild;
       parts = split(join(parts), top);
       cutTop = top;
+      chapterMoves.length = 0; // they name chapters that no longer exist as such
       load(
         Math.max(
           0,
@@ -856,6 +1025,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       in both views because the chapter is laid out identically in each.
     */
     function enterChapters() {
+      unfocus();
+      chapterMoves.length = 0;
       const doc = editor.state.doc;
       cutTop = topLevel([doc]);
       parts = split(doc, cutTop);
@@ -878,6 +1049,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       remember();
     }
     function enterWhole() {
+      unfocus();
+      chapterMoves.length = 0;
       parts[active].doc = editor.state.doc;
       const into = scroller.scrollTop - topIn(editor.view.nodeDOM(0));
       const start = parts.slice(0, active).reduce((sum, p) => sum + p.doc.content.size, 0);
@@ -1056,6 +1229,9 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       }
       current = i;
       const target = e;
+      // In focus, the row you click is the section in focus — at its own
+      // level, so clicking a chapter widens to it and an H4 narrows to it.
+      if (inFocus) focusOn(synthetic(i) ? { pos: 0, depth: -1 } : { pos: e.pos, depth: e.depth });
       await moving(() => jumpTo(editor, target, scroller));
     }
     /*
@@ -1143,6 +1319,9 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         m = matches[n];
         if (!m) return;
       }
+      // A match folded out of sight: its section comes into focus first, or
+      // there is nothing on screen to scroll to.
+      if (inFocus && !inRange(m.from)) focusOn(focusAt(ownOutline(), m.from, inFocus.depth));
       hit = n;
       markHit();
       await moving(() => jumpToMatch(editor, m, scroller, select));
@@ -1241,6 +1420,475 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       find.focus();
       find.select();
     });
+
+    // ── Step 3 · Moving a section (W4) ───────────────────────────────────────
+    const synthetic = (k: number) => entries[k]?.key.endsWith('|opening') ?? false;
+    /** A chapter's own row in the chapter view: it moves among chapters, as a chapter. */
+    const isChapterRow = (k: number) => view === 'chapter' && entries[k]?.depth === 0 && !synthetic(k);
+    const docSize = () => editor.state.doc.content.size;
+    /**
+     * Which rows can be picked up.
+     *
+     * ⚠ IN THE CHAPTER VIEW: CHAPTERS, AND THE SECTIONS OF THE CHAPTER IN FRONT
+     * OF YOU — never a section of a chapter you can't see, nor a section across
+     * into another chapter. Those live in stashed documents with undo histories
+     * of their own, so such a move would be an edit in two histories at once,
+     * and ⌘Z could only ever take back half of it: the section gone from one
+     * chapter and still in the other. Whole piece moves anything anywhere, as
+     * one step — it is the view for rearranging a book across chapters.
+     */
+    function canMove(k: number): boolean {
+      const e = entries[k];
+      if (!e || synthetic(k)) return false;
+      return view === 'whole' || e.part === active || isChapterRow(k);
+    }
+    function addGrips() {
+      tree.querySelectorAll<HTMLElement>('.lf-row').forEach((row) => {
+        if (!canMove(Number(row.dataset.i))) return;
+        row.draggable = true;
+        const g = document.createElement('span');
+        g.className = 'lf-grip';
+        g.title = 'Drag to move it, with everything under it (or Alt+↑/↓)';
+        row.append(g);
+      });
+    }
+    /**
+     * Where chapter row `k` may go: in front of another chapter, or last.
+     * Never in front of the opening — whatever comes before the first chapter
+     * is the book's first page by definition, not a chapter that can trade
+     * places. `pos` is a place in `parts`.
+     */
+    function chapterSlots(k: number): Slot[] {
+      const from = entries[k].part;
+      const out: Slot[] = [];
+      entries.forEach((x, j) => {
+        if (isChapterRow(j) && x.part !== from && x.part !== from + 1) out.push({ pos: x.part, before: j });
+      });
+      if (from !== parts.length - 1) out.push({ pos: parts.length, before: -1 });
+      return out;
+    }
+    const slotsOf = (k: number) =>
+      isChapterRow(k) ? chapterSlots(k) : slotsFor(entries, k, docSize(), synthetic, view === 'chapter');
+    /** Row `k`'s extent in the terms its slots use: a run of chapters, or of the document. */
+    const spanOf = (k: number): [number, number] =>
+      isChapterRow(k) ? [entries[k].part, entries[k].part + 1] : sectionSpan(entries, k, docSize());
+
+    function markDirty() {
+      if (dirty) return;
+      dirty = true;
+      status.textContent = 'Lab · edited here, not saved';
+    }
+    let announced = 0;
+    /** A line in the status (it is `aria-live`), then back to the lab's own. */
+    function announce(msg: string) {
+      status.textContent = msg;
+      clearTimeout(announced);
+      announced = window.setTimeout(
+        () => (status.textContent = dirty ? 'Lab · edited here, not saved' : 'Lab · nothing saves'),
+        4000,
+      );
+    }
+
+    /**
+     * Move row `k` to `slot`. Where the gesture came from decides what the
+     * page does about it:
+     *   text — Alt+↑/↓ with the caret in the heading. The heading stays where
+     *          it is on screen and the piece rearranges around it: you are
+     *          holding it, and your eyes are on it.
+     *   rail — a drag, or Alt+↑/↓ on a row. The page glides to where the
+     *          section landed and washes it, because you were looking at the
+     *          outline, not at the text; focus stays on the row, so Alt+↑/↓
+     *          can keep walking it.
+     */
+    function moveRow(k: number, slot: Slot, from: 'text' | 'rail') {
+      const e = entries[k];
+      if (isChapterRow(k)) return moveChapter(e.part, slot.pos, from);
+      const [a, b] = sectionSpan(entries, k, docSize());
+      const was = editor.view.nodeDOM(a);
+      const y0 = was instanceof HTMLElement ? was.getBoundingClientRect().top : 0;
+      const focusInside = inFocus && inFocus.pos >= a && inFocus.pos < b ? inFocus.pos - a : -1;
+      const at = moveSection(editor, a, b, slot.pos);
+      // The focus travels with the section it was in; and a section moved
+      // out of the focus brings the focus with it — the page follows what
+      // you moved, and in focus, only what is in focus can be followed.
+      if (inFocus && focusInside >= 0) inFocus = { ...inFocus, pos: at + focusInside };
+      else if (inFocus && !inRange(at)) inFocus = focusAt(ownOutline(), at, inFocus.depth);
+      flush();
+      announce(`Moved “${e.text}”`);
+      const el = editor.view.nodeDOM(at);
+      if (!(el instanceof HTMLElement)) return;
+      if (from === 'text') {
+        stopGlide(scroller); // a jump still landing would undo this
+        scroller.scrollTop += el.getBoundingClientRect().top - y0;
+        flash(el);
+        return;
+      }
+      const i = entries.findIndex((x, j) => x.part === e.part && x.pos === at && !synthetic(j));
+      if (i < 0) return;
+      current = i;
+      void moving(async () => {
+        if (await glide(scroller, targetFor(el, scroller))) flash(el);
+      });
+      tree.querySelector<HTMLElement>(`.lf-item[data-i="${i}"]`)?.focus({ preventScroll: true });
+    }
+
+    /**
+     * A chapter moves as a chapter: the book's order changes, and every
+     * chapter keeps its own document and its own undo history. The text in
+     * the editor does not change at all — what you see move is the outline
+     * and the Previous / Next at the foot.
+     */
+    function moveChapter(k: number, before: number, from: 'text' | 'rail') {
+      if (!stash()) {
+        // The chapter in the editor has just become two (or none): the book
+        // is re-cut, and the row you moved may not be the chapter it was.
+        turnTo(active);
+        announce('The chapters changed as you moved — try again');
+        return;
+      }
+      const keep = parts[active];
+      const moved = parts[k];
+      chapterMoves.push({ was: parts, part: keep, depth: undoDepth(editor.state) });
+      parts = reorder(parts, k, before);
+      active = parts.indexOf(keep);
+      markDirty();
+      refresh();
+      announce(`Moved “${titleOf(moved)}”`);
+      if (from === 'text') return;
+      const i = entries.findIndex((x, j) => isChapterRow(j) && x.part === parts.indexOf(moved));
+      tree.querySelector<HTMLElement>(`.lf-item[data-i="${i}"]`)?.focus({ preventScroll: true });
+    }
+
+    /*
+      ⌘Z FOR A CHAPTER MOVE. No chapter's history holds it, so the book keeps
+      its own short list: the order before each move, the chapter that was in
+      the editor, and how deep that chapter's undo history was at the time.
+      ⌘Z takes the move back only when that history is at that depth again —
+      so undo still runs strictly backwards: type after moving a chapter, and
+      ⌘Z takes the typing first, then the move. Turn to another chapter and
+      ⌘Z there is that chapter's; come back, and the move is next again.
+    */
+    function undoChapterMove(): boolean {
+      const u = chapterMoves[chapterMoves.length - 1];
+      if (view !== 'chapter' || !u || parts[active] !== u.part || undoDepth(editor.state) !== u.depth) return false;
+      chapterMoves.pop();
+      stash();
+      parts = u.was;
+      active = parts.indexOf(u.part);
+      refresh();
+      announce('Move undone');
+      return true;
+    }
+    d.addEventListener(
+      'keydown',
+      (e) => {
+        if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+        const key = e.key.toLowerCase();
+        const undo = key === 'z' && !e.shiftKey;
+        const redo = (key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey && !mac);
+        if (!undo && !redo) return;
+        const t = e.target as Element;
+        if (t.closest('input, textarea, select')) return; // the field's own undo
+        if (undo && undoChapterMove()) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        if (t.closest('.ProseMirror')) return; // the editor's own keymap has it
+        // ⚠ OUTSIDE THE TEXT TOO. After a drag or Alt+↑/↓ in the outline,
+        // focus is on a row — and ⌘Z there reached nothing, so the move you
+        // had just made could not be taken back from where you made it.
+        e.preventDefault();
+        if (undo) editor.commands.undo();
+        else editor.commands.redo();
+      },
+      true,
+    );
+    $<HTMLElement>('#ws-toolbar').addEventListener(
+      'click',
+      (e) => {
+        if ((e.target as Element).closest('[data-cmd="undo"]') && undoChapterMove()) e.stopPropagation();
+      },
+      true,
+    );
+
+    /*
+      ALT+↑/↓ — THE HOUSE'S REORDER KEYS (scripts/list-reorder.ts), on a row in
+      the outline or with the caret in a heading. In the text it acts ONLY in
+      a heading: the heading is where a section is held, and Alt+↑ in a
+      paragraph moving the whole section around it would be a large thing to
+      do by accident. ⚠ ON A MAC THIS TAKES ⌥↑ IN A HEADING, which otherwise
+      moves the caret to the start of the line — a heading is one line, so
+      little is lost; shipped, worth Michael's say.
+    */
+    function stepRow(k: number, up: boolean, from: 'text' | 'rail') {
+      const [a, b] = spanOf(k);
+      const s = stepSlot(slotsOf(k), a, b, up);
+      if (s) moveRow(k, s, from);
+      else announce(up ? 'Already first' : 'Already last');
+    }
+    const altArrow = (e: KeyboardEvent) =>
+      e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown');
+    tree.addEventListener('keydown', (e) => {
+      if (!altArrow(e)) return;
+      const k = Number((e.target as Element).closest<HTMLElement>('.lf-item')?.dataset.i ?? -1);
+      if (!canMove(k)) return;
+      e.preventDefault();
+      stepRow(k, e.key === 'ArrowUp', 'rail');
+    });
+    $<HTMLElement>('#ws-editor').addEventListener(
+      'keydown',
+      (e) => {
+        // ⌘A / Ctrl+A in focus selects the section, not the whole piece — a
+        // select-all that reached into text folded out of sight would let the
+        // next keystroke replace pages you cannot see.
+        if (inFocus && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a') {
+          const r = range();
+          if (!r) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const { doc } = editor.state;
+          editor.view.dispatch(
+            editor.state.tr.setSelection(TextSelection.between(doc.resolve(r[0]), doc.resolve(r[1]))),
+          );
+          return;
+        }
+        if (!altArrow(e)) return;
+        const { $head } = editor.state.selection;
+        if ($head.depth !== 1 || $head.parent.type.name !== 'heading') return;
+        flush();
+        const at = $head.before(1);
+        const k = entries.findIndex((x, j) => x.part === here() && x.pos === at && !synthetic(j));
+        if (k < 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        stepRow(k, e.key === 'ArrowUp', 'text');
+      },
+      true,
+    );
+
+    // ── Dragging a row ──
+    const railBody = $<HTMLElement>('[data-lf-scrollbox]');
+    const dropLine = $<HTMLElement>('[data-lf-drop]');
+    let dragK = -1;
+    let dragSlots: Slot[] = [];
+    let dropAt: Slot | null = null;
+    let peekRow = -1;
+    let peekTimer = 0;
+    const rowEl = (k: number) => tree.querySelector<HTMLElement>(`.lf-row[data-i="${k}"]`);
+    /** The rows a dragged row carries: itself and everything under it. */
+    function carried(k: number): number[] {
+      if (isChapterRow(k)) return entries.flatMap((x, j) => (x.part === entries[k].part ? [j] : []));
+      const out = [k];
+      for (let j = k + 1; j < entries.length; j++) {
+        if (entries[j].part !== entries[k].part || entries[j].depth <= entries[k].depth) break;
+        out.push(j);
+      }
+      return out;
+    }
+    /** Where slot `s` is drawn: atop the row it goes in front of, or under the last row it may follow. */
+    function slotY(s: Slot): number | null {
+      if (s.before >= 0) {
+        const r = rowEl(s.before);
+        return r && !r.hidden ? r.getBoundingClientRect().top : null;
+      }
+      const part = entries[dragK].part;
+      const rows = [...tree.querySelectorAll<HTMLElement>('.lf-row:not([hidden])')].filter(
+        (r) => view === 'whole' || isChapterRow(dragK) || entries[Number(r.dataset.i)]?.part === part,
+      );
+      return rows.length ? rows[rows.length - 1].getBoundingClientRect().bottom : null;
+    }
+    function endDrag() {
+      dragK = -1;
+      dropAt = null;
+      peekRow = -1;
+      clearTimeout(peekTimer);
+      dropLine.hidden = true;
+      tree.querySelectorAll('.is-dragging').forEach((r) => r.classList.remove('is-dragging'));
+    }
+    tree.addEventListener('dragstart', (e) => {
+      const k = Number((e.target as Element).closest<HTMLElement>('.lf-row')?.dataset.i ?? -1);
+      if (!canMove(k) || !e.dataTransfer) return e.preventDefault();
+      flush();
+      dragK = k;
+      dragSlots = slotsOf(k);
+      e.dataTransfer.effectAllowed = 'move';
+      // Firefox will not begin a drag with an empty DataTransfer
+      // (list-reorder.ts). ⚠ A TYPE OF OUR OWN, NOT text/plain: dropped on the
+      // text by mistake, a text payload would be typed into the piece.
+      e.dataTransfer.setData('application/x-lf-section', String(k));
+      for (const j of carried(k)) rowEl(j)?.classList.add('is-dragging');
+      dropLine.style.setProperty('--depth', String(isChapterRow(k) ? 0 : entries[k].depth));
+    });
+    railBody.addEventListener('dragover', (e) => {
+      if (dragK < 0) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      /*
+        THE NEAREST SLOT TO THE POINTER, wherever the pointer is — not "above
+        or below the row under it" (list-reorder's rule, for a flat list). In
+        a tree most gaps between rows are not places this section may go, and
+        a line that vanished over them, or showed where the drop would be
+        refused, would be a line you could not trust. Indented to the level
+        the section keeps.
+      */
+      let best: Slot | null = null;
+      let bestD = Infinity;
+      let bestY = 0;
+      for (const s of dragSlots) {
+        const y = slotY(s);
+        if (y === null || Math.abs(e.clientY - y) >= bestD) continue;
+        best = s;
+        bestD = Math.abs(e.clientY - y);
+        bestY = y;
+      }
+      dropAt = best;
+      dropLine.hidden = !best;
+      if (best) dropLine.style.top = `${bestY - railBody.getBoundingClientRect().top + railBody.scrollTop}px`;
+      // Hold over a folded branch and it opens: the way into a chapter's
+      // sections in the middle of a drag.
+      const k = Number((e.target as Element).closest<HTMLElement>('.lf-row')?.dataset.i ?? -1);
+      if (k === peekRow) return;
+      peekRow = k;
+      clearTimeout(peekTimer);
+      if (k >= 0 && entries[k].kids && !isOpen(k))
+        peekTimer = window.setTimeout(() => {
+          hand.set(entries[k].key, true);
+          paint(true);
+        }, 600);
+    });
+    railBody.addEventListener('drop', (e) => {
+      if (dragK < 0) return;
+      e.preventDefault();
+      const k = dragK;
+      const s = dropAt;
+      endDrag();
+      if (s) moveRow(k, s, 'rail');
+    });
+    tree.addEventListener('dragend', endDrag);
+    // Dropped anywhere but the outline, a row does nothing.
+    scroller.addEventListener(
+      'drop',
+      (e) => {
+        if (dragK >= 0 && !(e.target as Element).closest('[data-lf-scrollbox]')) {
+          e.preventDefault();
+          e.stopPropagation();
+          endDrag();
+        }
+      },
+      true,
+    );
+
+    // ── Step 3 · Focus on one section (W5) ───────────────────────────────────
+    /*
+      ⚠ IT FOLLOWS YOU, LIKE THE OUTLINE. Focus is "the section you are in",
+      not "the section you picked": step onto another heading — arrow keys,
+      a click on a folded heading, find, undo — and that section is the one
+      in focus, at the same level (`focusAt`). A click on a row in the outline
+      focuses exactly that row, at its own level: that is how you widen from a
+      section to its chapter, or narrow to an H4.
+
+      What folds is the body of every other section; their headings stay, so
+      the piece reads as its outline around the one part opened out. Off when
+      the view changes — every position the focus was kept by moves then.
+    */
+    const focusBtn = $<HTMLButtonElement>('[data-lf-focus]');
+    const focusStyle = document.createElement('style');
+    d.append(focusStyle);
+    page.cleanup(() => focusStyle.remove());
+    /** The outline of the document IN THE EDITOR — positions the editor can use. */
+    const ownOutline = () => outlineOf(editor.state.doc, view === 'chapter' ? cutTop : 7);
+    function range(): [number, number] | null {
+      return inFocus ? focusRange(ownOutline(), inFocus, docSize()) : null;
+    }
+    function inRange(pos: number): boolean {
+      const r = range();
+      return !r || (pos >= r[0] && pos < r[1]);
+    }
+    /**
+     * Keep the block at `pos` where it is on screen across a change that adds
+     * or removes everything around it. Folding and unfolding would otherwise
+     * throw you pages from where you were reading.
+     */
+    function keepPlace(pos: number, change: () => void) {
+      const el = editor.view.nodeDOM(pos);
+      const y0 = el instanceof HTMLElement ? el.getBoundingClientRect().top : null;
+      change();
+      if (y0 !== null && el instanceof HTMLElement && el.isConnected)
+        scroller.scrollTop += el.getBoundingClientRect().top - y0;
+    }
+    function applyFocus() {
+      focusBtn.setAttribute('aria-pressed', String(!!inFocus));
+      if (!inFocus) {
+        focusStyle.textContent = '';
+        return;
+      }
+      const own = ownOutline();
+      let r = focusRange(own, inFocus, docSize());
+      if (!r) {
+        // The heading it was kept by is gone — deleted, or carried off by an
+        // undo. The caret says where you are now.
+        inFocus = focusAt(own, editor.state.selection.head, inFocus.depth);
+        r = focusRange(own, inFocus, docSize())!;
+      }
+      const css = focusCss(editor.state.doc, r[0], r[1], '#wsheet.lf #ws-editor .tiptap-doc');
+      if (css !== focusStyle.textContent) keepPlace(inFocus.pos, () => (focusStyle.textContent = css));
+    }
+    function focusOn(f: Focus) {
+      inFocus = f;
+      applyFocus();
+    }
+    function unfocus() {
+      if (!inFocus) return;
+      const at = inFocus.pos;
+      inFocus = null;
+      keepPlace(at, () => applyFocus());
+    }
+    focusBtn.addEventListener('click', () => {
+      if (inFocus) return unfocus();
+      // What you are looking at: the section at the reading line, which is
+      // the row the outline has marked.
+      focusOn(focusAt(ownOutline(), posAtReadingLine(editor, scroller), 99));
+    });
+    // ⚠ ON EVERY EDIT, NOT A FRAME LATER. The fold is counted in blocks, so a
+    // new paragraph shifts the count by one — and for the frame a refresh
+    // waits, the last block of the section, the one with the caret in it,
+    // would be folded away under your typing.
+    editor.on('transaction', ({ transaction }) => {
+      if (!inFocus || !transaction.docChanged) return;
+      inFocus = { ...inFocus, pos: transaction.mapping.map(inFocus.pos, 1) };
+      applyFocus();
+    });
+    editor.on('selectionUpdate', () => {
+      if (!inFocus || !editor.isFocused || inRange(editor.state.selection.head)) return;
+      focusOn(focusAt(ownOutline(), editor.state.selection.head, inFocus.depth));
+    });
+
+    // ── Step 3 · An H4 button (W6) ───────────────────────────────────────────
+    /*
+      Added to THIS toolbar by the bench, not to EditorToolbar: the shipped
+      composer and the About builder share that component, and a button there
+      would ship with the lab. Shipping W6 is an opt-in prop on EditorToolbar
+      (as `image` is) and an `h4` beside `h3` in `mountRichEditor`'s commands.
+      ⌘⌥4 / Ctrl+Alt+4 already works — StarterKit binds every heading level.
+    */
+    {
+      const h3 = $<HTMLButtonElement>('#ws-toolbar [data-cmd="h3"]');
+      const h4 = h3.cloneNode(true) as HTMLButtonElement;
+      h4.dataset.cmd = 'lf-h4';
+      h4.textContent = 'H4';
+      h4.title = 'Minor heading';
+      h4.setAttribute('aria-label', 'Minor heading');
+      h3.after(h4);
+      h4.addEventListener('click', () => editor.chain().focus().toggleHeading({ level: 4 }).run());
+      const sync = () => {
+        const on = editor.isActive('heading', { level: 4 });
+        h4.classList.toggle('is-active', on);
+        h4.setAttribute('aria-pressed', String(on));
+      };
+      editor.on('transaction', sync);
+      editor.on('selectionUpdate', sync);
+    }
 
     // ── The sheet ────────────────────────────────────────────────────────────
     /*

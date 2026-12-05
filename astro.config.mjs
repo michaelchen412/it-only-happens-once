@@ -255,6 +255,10 @@ export default defineConfig({
           // itself away. `list-bullets`, not `list` — that one is the menu.
           'list-bullets',
           'caret-line-left',
+          // The writing bench's Focus (step 3): fold every section but the
+          // one you are in. Corners framing a page — "this part", not a
+          // target (crosshair) or a shrink (arrows-in).
+          'frame-corners',
           'quotes',
           'music-notes',
           // The Sets row in the workshop nav (plan 40 §3). Distinct from

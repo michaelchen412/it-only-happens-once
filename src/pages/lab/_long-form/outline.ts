@@ -224,8 +224,23 @@ export function glide(scroller: HTMLElement, target: number): Promise<boolean> {
   });
 }
 
+/**
+ * End any glide in flight, where it is. For a change that places the page
+ * itself: a glide sets `scrollTop` absolutely on every frame, so one still
+ * running would put the page back where IT was going (found moving a section
+ * with Alt+↑ a moment after a jump: the heading ended 134px off).
+ */
+export function stopGlide(scroller: HTMLElement): void {
+  glideId++;
+  // The stopped glide no longer restores `scroll-behavior` (only the newest
+  // does), so this is the newest now.
+  if (!authored.has(scroller)) return;
+  scroller.style.scrollBehavior = authored.get(scroller) ?? '';
+  authored.delete(scroller);
+}
+
 /** Where to put a scroller so the block at `el` lands at its scroll margin. */
-function targetFor(el: HTMLElement, scroller: HTMLElement): number {
+export function targetFor(el: HTMLElement, scroller: HTMLElement): number {
   const margin = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
   const want = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - margin;
   return clamp(scroller, scroller.scrollTop + want);
