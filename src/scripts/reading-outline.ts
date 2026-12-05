@@ -1,4 +1,5 @@
-// The reading bench's outline (docs/plans/47 · step 2). Client-side.
+// A reader's contents: the outline of a rendered piece (docs/plans/47).
+// Client-side.
 //
 // ONE CONTROLLER, TWO SURFACES: the permalink, where the PAGE scrolls under the
 // site bar, and the reader sheet, where `.reader-scroll` scrolls under the
@@ -18,8 +19,8 @@
 // close it. Jumps scroll. The only hash this file reads is a section link a
 // reader ARRIVED with, on the permalink.
 
-import { applyTree, flash, glide, pathOf, renderOutline, type Entry } from './outline';
-import type { OutlineRow } from './book';
+import { applyTree, flash, glide, pathOf, renderOutline, type Entry } from './outline-tree';
+import type { OutlineRow } from '../lib/book';
 
 export interface Surface {
   /** What scrolls: `document.scrollingElement` on the page, `.reader-scroll` in the sheet. */
@@ -83,7 +84,7 @@ export class ReadingOutline {
       if (lead && r.level === top) return lead;
       return dom[k++] ?? null;
     });
-    if (k !== dom.length) console.warn(`[long-form lab] ${dom.length} headings rendered, ${k} in the outline`);
+    if (k !== dom.length) console.warn(`[contents] ${dom.length} headings rendered, ${k} in the outline`);
 
     // ⚠ THE LISTS CAN OUTLIVE THIS OUTLINE: the sheet's rail and panel stay
     // in the dialog while the outline is rebuilt for every piece it opens, so

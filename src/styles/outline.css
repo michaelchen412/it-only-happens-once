@@ -1,11 +1,11 @@
 /*
-  The long-form lab's outline (docs/plans/47) — the tree, its rows, and the wash
-  a jump lands on. Shared by the writing bench (/admin/lab/long-form) and the
-  reading bench (/lab/long-form), because Michael settled the outline once, in
-  the editor, and a reader should meet the same one. Global on purpose: the rows
-  are built at runtime (outline.ts), and a node built after the build carries no
-  component scope. Every class is `lf-` prefixed, so nothing outside the lab can
-  match.
+  An outline, drawn (docs/plans/47) — the tree, its rows, the wash a jump lands
+  on, and find's field and results. Shared by the writing outline and the
+  reader's contents, because Michael settled the outline once, in the editor,
+  and a reader should meet the same one. Global on purpose: the rows are built
+  at runtime (`scripts/outline-tree.ts`), and a node built after the build
+  carries no component scope. Every class is `lf-` (long-form) prefixed, so
+  nothing else on the site can match.
 */
 
 /* ── The tree ─────────────────────────────────────────────────────────────── */

@@ -25,6 +25,9 @@ import SiteLayout from '../../layouts/SiteLayout.astro';
 import PostArticle from '../../components/PostArticle.astro';
 import PreviewBar from '../../components/PreviewBar.astro';
 import QuoteArticle from '../../components/QuoteArticle.astro';
+import ContentsRail from '../../components/ContentsRail.astro';
+import ContentsDrawer from '../../components/ContentsDrawer.astro';
+import { hasContents } from '../../lib/book';
 import { getWritingBySlug } from '../../lib/blog';
 import { getQuotePage } from '../../lib/quote-page';
 import { toPlainText } from '../../lib/markdown';
@@ -110,6 +113,10 @@ const quoteTitle = quote
       .slice(0, 70)
       .replace(/[\s.,;:—-]+$/, '')
   : '';
+// The contents (plan 47): the rail and the phone's sheet, when the piece is
+// long enough to offer them — the same test PostArticle uses for its icon.
+const contents = item ? hasContents(item.bodyMarkdown) : false;
+
 const title = item ? item.title : quote ? `${quoteTitle}${quoteTitle.length < 70 ? '' : '…'}` : 'Not found';
 ---
 
@@ -160,27 +167,37 @@ const title = item ? item.title : quote ? `${quoteTitle}${quoteTitle.length < 70
          its words and its mark from this page so a reader is never taught two
          ways home; sharing the class makes that literally true — the same 44px
          target, the caret aligned to the prose, the same lean on hover. */
-      <div class="mx-auto w-full max-w-2xl px-5 py-10 sm:py-16">
-        <a href="/blog" class="reader-back" data-feed-return>
-          <Icon name="ph:caret-left" class="size-3.5" /> <span data-feed-return-label>The blog</span>
-        </a>
+      /* ⚠ THE CONTENTS TAKE THEIR ROOM FROM THE MARGIN FIRST (styles/contents.css):
+         `.lfr-col` stays centred while the margin can hold the rail, and steps
+         right only as far as it must. Without contents it is the same centred
+         column it always was. */
+      <div class="lfr" data-contents-host={contents ? item.slug : undefined}>
+        <div class="lfr-frame">
+          {contents && <ContentsRail surface="page" title={item.title} />}
+          <div class="lfr-col mx-auto w-full max-w-2xl px-5 py-10 sm:py-16">
+            <a href="/blog" class="reader-back" data-feed-return>
+              <Icon name="ph:caret-left" class="size-3.5" /> <span data-feed-return-label>The blog</span>
+            </a>
 
-        <div class="prose-measure mt-6">
-          <PostArticle item={item} />
-        </div>
+            <div class="prose-measure lfr-article mt-6" data-lf-flashhost>
+              <PostArticle item={item} contents={contents} />
+            </div>
 
-        {/* ⚠ AND AGAIN AT THE FOOT, which is the half the sheet already had and
+            {/* ⚠ AND AGAIN AT THE FOOT, which is the half the sheet already had and
             this page did not. Reader.astro: the bottom control "is the half
             that earns the change" — a reader who has just finished an essay
             averaging 5,700 characters is at the far end of it, and the only
             explicit way back was thousands of pixels up. The site footer's
             "Blog" is below this, but it is a row of furniture, not an answer to
             "where do I go now?" */}
-        <div class="mt-8">
-          <a href="/blog" class="reader-back" data-feed-return>
-            <Icon name="ph:caret-left" class="size-3.5" /> <span data-feed-return-label>The blog</span>
-          </a>
+            <div class="mt-8">
+              <a href="/blog" class="reader-back" data-feed-return>
+                <Icon name="ph:caret-left" class="size-3.5" /> <span data-feed-return-label>The blog</span>
+              </a>
+            </div>
+          </div>
         </div>
+        {contents && <ContentsDrawer surface="page" title={item.title} />}
       </div>
     ) : null
   }
@@ -198,5 +215,10 @@ const title = item ? item.title : quote ? `${quoteTitle}${quoteTitle.length < 70
     scripts/feed-return.ts.
   */
   import { initFeedReturn } from '../../scripts/feed-return';
+  import { onPage } from '../../scripts/page';
+  import { bootPageContents } from '../../scripts/reading-contents';
   initFeedReturn();
+  // The contents (plan 47): only where the piece offers them — the boot looks
+  // for its own elements and does nothing on a quote or a short essay.
+  onPage(bootPageContents);
 </script>

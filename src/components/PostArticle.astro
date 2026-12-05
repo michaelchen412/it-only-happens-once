@@ -18,10 +18,12 @@
   to: PostCard already footed its subjects, the quote page foots its whole
   apparatus, and this was the one that did not.
 */
+import { Icon } from 'astro-icon/components';
 import Timestamp from './Timestamp.astro';
 import FragmentStrip from './FragmentStrip.astro';
 import { enhanceEssayImages } from '../lib/essay-images';
 import { renderMarkdown } from '../lib/markdown';
+import { hasContents } from '../lib/book';
 import { embedForUrl } from '../lib/media';
 import type { WritingItem } from '../lib/blog';
 
@@ -37,14 +39,25 @@ interface Props {
    * not resolve yet.
    */
   share?: boolean;
+  /**
+   * Offer the contents (plan 47): the icon beside the read time, which opens
+   * the rail or the phone's sheet. By default, from `MIN_CONTENTS` headings
+   * up; a caller that knows better — a chapter page, which always has
+   * contents — says so.
+   */
+  contents?: boolean;
 }
 const { item, linkTitle = false, share = true } = Astro.props;
+const contents = Astro.props.contents ?? hasContents(item.bodyMarkdown);
 // The sanitizer already gave every image its lazy/decoding/dimensions; this
 // pass adds srcset through the image service (plan 43 §5), and it lives HERE
 // because PostArticle is the one renderer every essay passes through — the
 // feed's template, the Reader, the permalink and the suite all arrive at this
 // line, so one seam covers all four.
-const bodyHtml = await enhanceEssayImages(renderMarkdown(item.bodyMarkdown));
+//
+// `headingIds`: every top-level heading carries its name (`#3-inheritance`),
+// for a section link and for the contents to jump to — see `lib/book.ts`.
+const bodyHtml = await enhanceEssayImages(renderMarkdown(item.bodyMarkdown, { headingIds: true }));
 
 // The piece's music (ADR 0044): *this goes with this piece*. It sits at the
 // HEAD, below the title block and above the prose — "press play, then read",
@@ -105,6 +118,25 @@ const pairedTitle = `Music for ${item.title}`;
     />
     <span class="font-sans">·</span>
     <span class="font-sans">{item.readMinutes} min read</span>
+    {
+      /* ⚠ THE ONE WAY IN TO THE CONTENTS (plan 47 · R1), and only here — in the
+         header that scrolls away, never in a sticky bar. Michael: the outline
+         is not shown by default; back-to-top is the way back to this icon.
+         The read time's colour and size, so it reads as part of the line a
+         reader deciding how to read a long piece is already looking at.
+         Wired by `scripts/reading-contents.ts` on the permalink and in the
+         Reader — every surface this renders on is one of the two. */
+      contents && (
+        <>
+          <span class="font-sans" aria-hidden="true">
+            ·
+          </span>
+          <button type="button" class="lfr-contents" title="Contents" aria-label="Contents" data-contents>
+            <Icon name="ph:list-bullets" />
+          </button>
+        </>
+      )
+    }
   </div>
 
   {

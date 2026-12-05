@@ -1,0 +1,43 @@
+---
+/*
+  ContentsRail — a piece's contents beside its text, where there is room for
+  them (≥64rem). Plan 47, phase A. Two mounts: the permalink, where it sits in
+  the page's margin and the column steps right only as far as it must, and the
+  reading sheet (Reader.astro), which widens to hold it rather than squeezing
+  the text. The phone's equivalent is ContentsDrawer.
+
+  Only the SHELL is server-rendered. The rows are drawn from the rendered
+  headings in the browser (`scripts/reading-contents.ts`) — in the sheet the
+  piece changes on every open, and on the page the headings are already there,
+  ids and all, so there is nothing a second copy of them as data would add.
+*/
+import { Icon } from 'astro-icon/components';
+import '../styles/outline.css';
+import '../styles/contents.css';
+
+interface Props {
+  surface: 'page' | 'sheet';
+  /** The work's name, when it is known here (the page). The sheet's is set on each open. */
+  title?: string;
+}
+const { surface, title = '' } = Astro.props;
+---
+
+<nav class:list={['lfr-rail', `lfr-rail--${surface}`]} id={`lfr-rail-${surface}`} aria-label="Contents" data-lfr-rail>
+  <div class="lfr-rail-inner">
+    <div class="lfr-rail-head">
+      <span class="lfr-label">
+        <Icon name="ph:list-bullets" class="lfr-label-icon" />
+        Contents
+      </span>
+      <button type="button" class="lfr-icon-btn" data-lfr-fold aria-label="Hide the contents" title="Hide the contents">
+        <Icon name="ph:caret-line-left" />
+      </button>
+    </div>
+    {/* The work, and the way to its beginning (plan 47 · R1). */}
+    <button type="button" class="lfr-work" data-lfr-start title="Go to the beginning">{title}</button>
+    <div class="lfr-rail-body" data-lf-scrollbox>
+      <ol class="lf-list" data-lfr-list></ol>
+    </div>
+  </div>
+</nav>

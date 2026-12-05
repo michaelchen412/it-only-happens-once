@@ -1,0 +1,323 @@
+/*
+  A reader's contents (docs/plans/47, phase A) — the icon beside the read time,
+  the rail beside the text where there is room for it, the sheet from the left
+  where there is not, and the `#` on each heading. On the permalink
+  (`pages/blog/[slug].astro`) and in the reading sheet (`Reader.astro`); the
+  behaviour is `scripts/reading-contents.ts`, the tree inside is
+  `styles/outline.css`.
+
+  Global, and `lfr-` (long-form reader) prefixed by hand: the anchors are built
+  at runtime and carry no component scope, and the sheet's half styles the
+  Reader's dialog, which is another component.
+
+  ⚠ MICHAEL'S DESIGN, SETTLED IN THE LAB (2026-12-04/05) — don't re-offer what
+  lost: the contents are NOT shown by default; ONE icon, beside the read time,
+  only in the non-sticky header (back-to-top is the way back to it); no
+  scroll-up bar, no "Contents" text link, no always-on rail. From 5 headings up.
+*/
+
+/* ── The one way in: an icon on the line under the title ─────────────────
+   The read time's colour and size, so it reads as part of that line — the
+   line a reader deciding how to read a long piece is already looking at —
+   and darkens only under the pointer, or while the rail it opened is out. */
+.lfr-contents {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-block: -0.25rem;
+  border-radius: var(--radius-field);
+  color: inherit;
+}
+.lfr-contents svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.lfr-contents:hover,
+.lfr-contents[aria-expanded='true'] {
+  color: var(--color-base-content);
+}
+/* A thumb's worth of target around a small mark. */
+.lfr-contents::after {
+  content: '';
+  position: absolute;
+  inset: -0.6rem;
+}
+
+/* ── What the rail and the phone's sheet share ────────────────────────── */
+.lfr-rail-head,
+.lfr-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0 0.25rem 0.5rem var(--lfr-indent);
+}
+/* The label and the work's title line up with the rows' text, which starts
+   further left when no row has a triangle to make room for (the
+   manifesto's six sections) and further right past the phone's wider
+   triangles. One number per case, read by both. */
+.lfr-rail {
+  --lfr-indent: 1.75rem;
+}
+.lfr-rail:has([data-flat]) {
+  --lfr-indent: 0.625rem;
+}
+.lfr-drawer {
+  --lfr-indent: 3.125rem;
+}
+.lfr-drawer:has([data-flat]) {
+  --lfr-indent: 0.875rem;
+}
+/* Which work this is — so a reader deep in chapter nine, or one who opened
+   the contents of something they arrived at by a shared link, is never
+   unsure what they are browsing. (Michael, 2026-12-04.) The serif of the
+   titles, at the size of a row's text, so it heads the list without
+   out-shouting the page. */
+.lfr-work {
+  display: block;
+  width: 100%;
+  padding: 0.1rem 0.75rem 0.75rem var(--lfr-indent);
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  line-height: 1.3;
+  text-align: left;
+  color: var(--color-base-content);
+}
+/* ⚠ AND IT IS THE WAY TO THE BEGINNING. Found in the 2026-12-05 review: read
+   a chapter per page, the manifesto's opening — the words before its first
+   section — is a page the contents could not reach, because it has no
+   heading to be a row. The work's own name is the natural door to its
+   start, on every page of it. */
+.lfr-work:hover {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+}
+
+/* The icon that opened them, in front of the label: the same mark in both
+   places says "this is what that was". (Michael, 2026-12-04.) */
+.lfr-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-whisper);
+}
+.lfr-label-icon {
+  width: 0.95rem;
+  height: 0.95rem;
+  flex-shrink: 0;
+}
+.lfr-icon-btn {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius-field);
+  color: var(--text-faint);
+}
+.lfr-icon-btn:hover {
+  color: var(--color-base-content);
+  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}
+.lfr-rail-body,
+.lfr-drawer-body {
+  position: relative;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* ── The rail, on the permalink ────────────────────────────────────────────
+   ⚠ IT TAKES ITS ROOM FROM THE MARGIN FIRST AND MOVES THE TEXT ONLY WHEN IT
+   MUST. The column stays centred while the margin can hold 16rem of rail
+   and a gap (from 82rem up); narrower, it steps right just far enough, and
+   glides there, so opening the contents never re-flows a line. Everything
+   about WHERE the rail sits is on the resting rule, not on the open one:
+   only `display`, opacity and a nudge change, so the rail fades out in
+   place instead of first jumping to wherever a closed rail would sit. */
+.lfr-rail {
+  display: none;
+  font-family: var(--font-sans);
+}
+.lfr-rail-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+@media (min-width: 64rem) {
+  .lfr-frame {
+    position: relative;
+  }
+  .lfr-col {
+    margin-left: calc((100% - 42rem) / 2);
+    margin-right: auto;
+  }
+  .lfr[data-rail-open] .lfr-col {
+    margin-left: max(20rem, calc((100% - 42rem) / 2));
+  }
+  .lfr-rail--page {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: max(1.5rem, calc((100% - 42rem) / 2 - 18.5rem));
+    width: 16rem;
+    /* Level with the title, give or take. */
+    padding-top: 8rem;
+    opacity: 0;
+    translate: -0.5rem 0;
+  }
+  .lfr[data-rail-open] .lfr-rail--page {
+    display: block;
+    opacity: 1;
+    translate: 0 0;
+  }
+  .lfr-rail--page .lfr-rail-inner {
+    position: sticky;
+    top: calc(3.25rem + 1.5rem);
+    max-height: calc(100vh - 3.25rem - 3rem);
+  }
+  /* Animated only once the page has settled, so a rail remembered from the
+     last chapter is simply THERE on arrival rather than gliding in again. */
+  .lfr[data-settled] .lfr-col {
+    transition: margin-left 0.25s ease;
+  }
+  .lfr[data-settled] .lfr-rail--page {
+    transition:
+      opacity 0.2s ease,
+      translate 0.2s ease,
+      display 0.2s allow-discrete;
+  }
+  @starting-style {
+    .lfr[data-settled][data-rail-open] .lfr-rail--page {
+      opacity: 0;
+      translate: -0.5rem 0;
+    }
+  }
+}
+
+/* ── The phone's sheet: `.drawer-dialog`, mirrored to the left ───────────
+   The slide, the backdrop, the exit and `--kb` are all the shared class's
+   (admin.css); only the edge changes. */
+.lfr-drawer.drawer-dialog {
+  width: min(22rem, 88vw);
+  margin: 0 auto 0 0;
+  border-left: 0;
+  border-right: 1px solid var(--color-base-300);
+  box-shadow: 8px 0 30px -12px color-mix(in oklab, var(--shadow-color) 40%, transparent);
+  translate: -100% 0;
+  font-family: var(--font-sans);
+}
+.lfr-drawer.drawer-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  translate: 0 0;
+}
+.lfr-drawer.drawer-dialog[open][data-closing] {
+  translate: -100% 0;
+}
+@starting-style {
+  .lfr-drawer.drawer-dialog[open] {
+    translate: -100% 0;
+  }
+}
+.lfr-drawer-head {
+  padding: max(0.75rem, env(safe-area-inset-top)) 0.5rem 0.5rem var(--lfr-indent);
+}
+.lfr-drawer-body {
+  flex: 1;
+  padding: 0 0.5rem calc(1rem + env(safe-area-inset-bottom)) 0.25rem;
+}
+/* Rows a thumb can hit. */
+.lfr-drawer .lf-item {
+  padding-block: 0.6rem;
+  font-size: 0.95rem;
+}
+.lfr-drawer .lf-twist,
+.lfr-drawer .lf-twist-gap {
+  flex-basis: 2.25rem;
+  height: 2.6rem;
+}
+
+/* ── The heading's link, and the toast that says it was copied ────────── */
+.lfr-anchor {
+  margin-left: 0.4em;
+  padding: 0 0.2em;
+  font-family: var(--font-sans);
+  font-size: 0.7em;
+  font-weight: 400;
+  color: var(--text-whisper);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  vertical-align: 0.1em;
+}
+:is(h1, h2, h3, h4, h5, h6):hover > .lfr-anchor,
+.lfr-anchor:focus-visible {
+  opacity: 1;
+}
+.lfr-anchor:hover {
+  color: var(--color-base-content);
+}
+/* No hover on a touch screen, so no invisible control to stumble into. */
+@media (hover: none) {
+  .lfr-anchor {
+    display: none;
+  }
+}
+.lfr-toast {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: 2rem;
+  translate: -50% 0;
+  padding: 0.5rem 0.9rem;
+  border-radius: var(--radius-field);
+  background: var(--color-base-content);
+  color: var(--color-base-100);
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+}
+.lfr-article,
+#site-reader .reader-inner {
+  /* The landing wash is positioned against these. */
+  position: relative;
+}
+
+/* ── In the reader sheet ───────────────────────────────────────────────────
+   The rail widens the sheet rather than squeezing its text, the way Wide
+   widened the writing sheet, and folds away from the same corner. */
+@media (min-width: 64rem) {
+  #site-reader[data-rail-open] {
+    width: min(62rem, 100vw);
+  }
+  #site-reader .lfr-rail--sheet {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 17rem;
+    padding: 1.5rem 0.75rem 1.5rem 0.5rem;
+    border-right: 1px solid var(--color-base-300);
+  }
+  #site-reader[data-rail-open] .lfr-rail--sheet {
+    display: block;
+  }
+  .lfr-rail--sheet .lfr-rail-inner {
+    height: 100%;
+  }
+  #site-reader[data-rail-open] .reader-scroll {
+    margin-left: 17rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lfr[data-settled] .lfr-col,
+  .lfr[data-settled] .lfr-rail--page {
+    transition: none;
+  }
+}

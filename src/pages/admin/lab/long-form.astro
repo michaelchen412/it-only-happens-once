@@ -64,7 +64,7 @@ import LinkDialog from '../../../components/admin/LinkDialog.astro';
 import { Icon } from 'astro-icon/components';
 // The outline's tree, shared with the reading bench (/lab/long-form): a reader
 // and a writer meet one outline, so it is one stylesheet.
-import '../../lab/_long-form/outline.css';
+import '../../../styles/outline.css';
 import { BLANK, bookPiece, controlPiece, defaultPiece, listPieces, type LabPiece } from '../../lab/_long-form/samples';
 
 if (import.meta.env.PROD) return Astro.redirect('/', 302);
@@ -592,28 +592,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   .lf-drop[hidden] {
     display: none;
   }
-  /*
-    ⚠ H4 HAD NO STYLE ANYWHERE — in the editor or on the public page. The
-    reset strips every heading to body text, and app.css styles `.reading h2`
-    and `h3` only, so the book's H4s have been rendering as plain paragraphs
-    all along. Scoped to the lab's two benches here; shipping W6 means moving
-    this beside `.reading h3` in app.css (the reading bench carries the same
-    rule).
-    ⚠ ITALIC, NOT BOLD. The manifesto's paragraphs open with a bold claim — a
-    bold H4 at body size would be indistinguishable from one of them. Upright
-    serif is H2/H3's; a quiet italic at a touch over body size is the next step
-    down, and reads as a heading only because it stands on its own line.
-  */
-  .lf .reading h4 {
-    font-family: var(--font-serif);
-    font-style: italic;
-    font-weight: 400;
-    font-size: 1.2rem;
-    line-height: 1.4;
-    margin-top: 1.5em;
-    margin-bottom: 0.3em;
-    color: var(--color-base-content);
-  }
+  /* H4: the shipped rule (`.reading h4`, app.css) — the reason it is italic is there. */
   .lf-turn {
     display: flex;
     gap: 1rem;

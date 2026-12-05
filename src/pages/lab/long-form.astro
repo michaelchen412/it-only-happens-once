@@ -45,7 +45,7 @@
            THE NOTES: the contents end with the piece's notes, set apart, when
            it has them — *"it should also have that kind of ability to click
            the citation section."* A stand-in until step 5
-           (`_long-form/end-matter.ts`).
+           (`lib/end-matter.ts`).
     R2 · BOTH SURFACES: the permalink (the page scrolls under the site bar)
            and the reader sheet (`Reader.astro`, the real one, over the page).
     R3 · A BOOK FOR READERS: one long page, or one chapter per page with
@@ -76,9 +76,13 @@
     REAL · `SiteLayout`, `PostArticle`, `Reader`, the permalink's frame and
            classes, `getWritingBySlug` with your session (so your draft renders
            exactly as it would publish), the shipped Markdown renderer.
-    NOT  · section ids. The sanitizer strips `id`, and this bench does not
-           change the shipped renderer — headings are paired with outline rows
-           by position instead (`_long-form/book.ts` has the argument).
+    REAL · since phase A (2026-12-05), section ids: the shipped renderer gives
+           every top-level heading its slug (`lib/book.ts`), and the whole-page
+           contents on the real permalink and Reader are `scripts/
+           reading-contents.ts`. This bench still pairs rows with headings by
+           position, because its chapters (phase B) are not shipped yet; the
+           Reader here is mounted with `contents={false}` so its own harness is
+           the only one.
     NOT  · the database, ever: one `select` per piece, and the writing bench's
            "Read it ↗" POSTs its text HERE, to be rendered and forgotten.
            ⚠ MICHAEL'S CONDITION: *"as long as its not ACTUALLY editing and
@@ -91,8 +95,9 @@ import Reader from '../../components/Reader.astro';
 import { getWritingBySlug, type WritingItem } from '../../lib/blog';
 import { readingMinutes } from '../../lib/markdown';
 import { BLANK, bookPiece, controlPiece, defaultPiece, listPieces, type LabPiece } from './_long-form/samples';
-import { bookOf } from './_long-form/book';
-import './_long-form/outline.css';
+import { bookOf } from '../../lib/book';
+import '../../styles/outline.css';
+import '../../styles/contents.css';
 
 if (import.meta.env.PROD) return Astro.redirect('/', 302);
 
@@ -458,7 +463,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   {
     (
       <>
-        <Reader returnLabel="Back to the lab" />
+        <Reader returnLabel="Back to the lab" contents={false} />
         {/* What the sheet shows: one template for the piece, or one per
             chapter — whose Previous / Next are `data-read` triggers INSIDE the
             sheet, so turning a page is the Reader's own hop (it replaces the
@@ -684,86 +689,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     text-decoration: underline;
     text-underline-offset: 2px;
   }
-  /* ── The one way in: an icon on the line under the title ─────────────────
-     The read time's colour and size, so it reads as part of that line — the
-     line a reader deciding how to read a long piece is already looking at —
-     and darkens only under the pointer, or while the rail it opened is out. */
-  .lfr-contents {
-    position: relative;
-    display: inline-grid;
-    place-items: center;
-    width: 1.5rem;
-    height: 1.5rem;
-    margin-block: -0.25rem;
-    border-radius: var(--radius-field);
-    color: inherit;
-  }
-  .lfr-contents svg {
-    width: 1.1rem;
-    height: 1.1rem;
-  }
-  .lfr-contents:hover,
-  .lfr-contents[aria-expanded='true'] {
-    color: var(--color-base-content);
-  }
-  /* A thumb's worth of target around a small mark. */
-  .lfr-contents::after {
-    content: '';
-    position: absolute;
-    inset: -0.6rem;
-  }
-
-  /* ── What the rail and the phone's sheet share ────────────────────────── */
-  .lfr-rail-head,
-  .lfr-drawer-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0 0.25rem 0.5rem var(--lfr-indent);
-  }
-  /* The label and the work's title line up with the rows' text, which starts
-     further left when no row has a triangle to make room for (the
-     manifesto's six sections) and further right past the phone's wider
-     triangles. One number per case, read by both. */
-  .lfr-rail {
-    --lfr-indent: 1.75rem;
-  }
-  .lfr-rail:has([data-flat]) {
-    --lfr-indent: 0.625rem;
-  }
-  .lfr-drawer {
-    --lfr-indent: 3.125rem;
-  }
-  .lfr-drawer:has([data-flat]) {
-    --lfr-indent: 0.875rem;
-  }
-  /* Which work this is — so a reader deep in chapter nine, or one who opened
-     the contents of something they arrived at by a shared link, is never
-     unsure what they are browsing. (Michael, 2026-12-04.) The serif of the
-     titles, at the size of a row's text, so it heads the list without
-     out-shouting the page. */
-  .lfr-work {
-    display: block;
-    width: 100%;
-    padding: 0.1rem 0.75rem 0.75rem var(--lfr-indent);
-    font-family: var(--font-display);
-    font-size: 1.05rem;
-    line-height: 1.3;
-    text-align: left;
-    color: var(--color-base-content);
-  }
-  /* ⚠ AND IT IS THE WAY TO THE BEGINNING. Found in the 2026-12-05 review: read
-     a chapter per page, the manifesto's opening — the words before its first
-     section — is a page the contents could not reach, because it has no
-     heading to be a row. The work's own name is the natural door to its
-     start, on every page of it. */
-  .lfr-work:hover {
-    text-decoration: underline;
-    text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
-    text-underline-offset: 3px;
-  }
-
   /* Find, a chapter per page (`_long-form/reader-find.ts`): under the work's
      name, and while it has results they take the outline's place. */
   .lfr-find {
@@ -792,19 +717,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     content: '·';
     margin: 0 0.45em;
   }
-  /* H4 (step 3 · W6) — the writing bench's rule, word for word; the reason it
-     is italic is there. `body:has(.lfr)` so the Reader sheet, which is not
-     inside `.lfr`, gets it too. Shipped, it is one rule in app.css. */
-  body:has(.lfr) .reading h4 {
-    font-family: var(--font-serif);
-    font-style: italic;
-    font-weight: 400;
-    font-size: 1.2rem;
-    line-height: 1.4;
-    margin-top: 1.5em;
-    margin-bottom: 0.3em;
-    color: var(--color-base-content);
-  }
   .lfr-of-work {
     margin-bottom: 0.6rem;
     font-family: var(--font-sans);
@@ -812,199 +724,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     letter-spacing: 0.04em;
     color: var(--text-muted);
   }
-  /* The icon that opened them, in front of the label: the same mark in both
-     places says "this is what that was". (Michael, 2026-12-04.) */
-  .lfr-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    font-size: 0.68rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-whisper);
-  }
-  .lfr-label-icon {
-    width: 0.95rem;
-    height: 0.95rem;
-    flex-shrink: 0;
-  }
-  .lfr-icon-btn {
-    display: grid;
-    place-items: center;
-    flex-shrink: 0;
-    width: 2rem;
-    height: 2rem;
-    border-radius: var(--radius-field);
-    color: var(--text-faint);
-  }
-  .lfr-icon-btn:hover {
-    color: var(--color-base-content);
-    background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
-  }
-  .lfr-rail-body,
-  .lfr-drawer-body {
-    position: relative;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-  }
-
-  /* ── The rail, on the permalink ────────────────────────────────────────────
-     ⚠ IT TAKES ITS ROOM FROM THE MARGIN FIRST AND MOVES THE TEXT ONLY WHEN IT
-     MUST. The column stays centred while the margin can hold 16rem of rail
-     and a gap (from 82rem up); narrower, it steps right just far enough, and
-     glides there, so opening the contents never re-flows a line. Everything
-     about WHERE the rail sits is on the resting rule, not on the open one:
-     only `display`, opacity and a nudge change, so the rail fades out in
-     place instead of first jumping to wherever a closed rail would sit. */
-  .lfr-rail {
-    display: none;
-    font-family: var(--font-sans);
-  }
-  .lfr-rail-inner {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-  @media (min-width: 64rem) {
-    .lfr-frame {
-      position: relative;
-    }
-    .lfr-col {
-      margin-left: calc((100% - 42rem) / 2);
-      margin-right: auto;
-    }
-    .lfr[data-rail-open] .lfr-col {
-      margin-left: max(20rem, calc((100% - 42rem) / 2));
-    }
-    .lfr-rail--page {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: max(1.5rem, calc((100% - 42rem) / 2 - 18.5rem));
-      width: 16rem;
-      /* Level with the title, give or take. */
-      padding-top: 8rem;
-      opacity: 0;
-      translate: -0.5rem 0;
-    }
-    .lfr[data-rail-open] .lfr-rail--page {
-      display: block;
-      opacity: 1;
-      translate: 0 0;
-    }
-    .lfr-rail--page .lfr-rail-inner {
-      position: sticky;
-      top: calc(3.25rem + 1.5rem);
-      max-height: calc(100vh - 3.25rem - 3rem);
-    }
-    /* Animated only once the page has settled, so a rail remembered from the
-       last chapter is simply THERE on arrival rather than gliding in again. */
-    .lfr[data-settled] .lfr-col {
-      transition: margin-left 0.25s ease;
-    }
-    .lfr[data-settled] .lfr-rail--page {
-      transition:
-        opacity 0.2s ease,
-        translate 0.2s ease,
-        display 0.2s allow-discrete;
-    }
-    @starting-style {
-      .lfr[data-settled][data-rail-open] .lfr-rail--page {
-        opacity: 0;
-        translate: -0.5rem 0;
-      }
-    }
-  }
-
-  /* ── The phone's sheet: `.drawer-dialog`, mirrored to the left ───────────
-     The slide, the backdrop, the exit and `--kb` are all the shared class's
-     (admin.css); only the edge changes. */
-  .lfr-drawer.drawer-dialog {
-    width: min(22rem, 88vw);
-    margin: 0 auto 0 0;
-    border-left: 0;
-    border-right: 1px solid var(--color-base-300);
-    box-shadow: 8px 0 30px -12px color-mix(in oklab, var(--shadow-color) 40%, transparent);
-    translate: -100% 0;
-    font-family: var(--font-sans);
-  }
-  .lfr-drawer.drawer-dialog[open] {
-    display: flex;
-    flex-direction: column;
-    translate: 0 0;
-  }
-  .lfr-drawer.drawer-dialog[open][data-closing] {
-    translate: -100% 0;
-  }
-  @starting-style {
-    .lfr-drawer.drawer-dialog[open] {
-      translate: -100% 0;
-    }
-  }
-  .lfr-drawer-head {
-    padding: max(0.75rem, env(safe-area-inset-top)) 0.5rem 0.5rem var(--lfr-indent);
-  }
-  .lfr-drawer-body {
-    flex: 1;
-    padding: 0 0.5rem calc(1rem + env(safe-area-inset-bottom)) 0.25rem;
-  }
-  /* Rows a thumb can hit. */
-  .lfr-drawer .lf-item {
-    padding-block: 0.6rem;
-    font-size: 0.95rem;
-  }
-  .lfr-drawer .lf-twist,
-  .lfr-drawer .lf-twist-gap {
-    flex-basis: 2.25rem;
-    height: 2.6rem;
-  }
-
-  /* ── The heading's link, and the toast that says it was copied ────────── */
-  .lfr-anchor {
-    margin-left: 0.4em;
-    padding: 0 0.2em;
-    font-family: var(--font-sans);
-    font-size: 0.7em;
-    font-weight: 400;
-    color: var(--text-whisper);
-    opacity: 0;
-    transition: opacity 0.15s ease;
-    vertical-align: 0.1em;
-  }
-  :is(h1, h2, h3, h4, h5, h6):hover > .lfr-anchor,
-  .lfr-anchor:focus-visible {
-    opacity: 1;
-  }
-  .lfr-anchor:hover {
-    color: var(--color-base-content);
-  }
-  /* No hover on a touch screen, so no invisible control to stumble into. */
-  @media (hover: none) {
-    .lfr-anchor {
-      display: none;
-    }
-  }
-  .lfr-toast {
-    position: fixed;
-    z-index: 60;
-    left: 50%;
-    bottom: 2rem;
-    translate: -50% 0;
-    padding: 0.5rem 0.9rem;
-    border-radius: var(--radius-field);
-    background: var(--color-base-content);
-    color: var(--color-base-100);
-    font-family: var(--font-sans);
-    font-size: 0.8rem;
-  }
-  .lfr-article,
-  #site-reader .reader-inner {
-    /* The landing wash is positioned against these. */
-    position: relative;
-  }
-
   /* ── Chapters ───────────────────────────────────────────────────────────── */
   .lfr-turn {
     display: flex;
@@ -1059,49 +778,16 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     font-size: 1.15rem;
     color: var(--color-base-content);
   }
-
-  /* ── In the reader sheet ───────────────────────────────────────────────────
-     The rail widens the sheet rather than squeezing its text, the way Wide
-     widened the writing sheet, and folds away from the same corner. */
-  @media (min-width: 64rem) {
-    #site-reader[data-rail-open] {
-      width: min(62rem, 100vw);
-    }
-    #site-reader .lfr-rail--sheet {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 0;
-      width: 17rem;
-      padding: 1.5rem 0.75rem 1.5rem 0.5rem;
-      border-right: 1px solid var(--color-base-300);
-    }
-    #site-reader[data-rail-open] .lfr-rail--sheet {
-      display: block;
-    }
-    .lfr-rail--sheet .lfr-rail-inner {
-      height: 100%;
-    }
-    #site-reader[data-rail-open] .reader-scroll {
-      margin-left: 17rem;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .lfr[data-settled] .lfr-col,
-    .lfr[data-settled] .lfr-rail--page {
-      transition: none;
-    }
-  }
 </style>
 
 <script>
   import { onPage } from '../../scripts/page';
   import { closeWithExit, openDialog } from '../../scripts/dialog-close';
   import { wireSheetDismiss } from '../../scripts/sheet-dismiss';
-  import { ReadingOutline, type Surface } from './_long-form/reading';
+  import { ReadingOutline, type Surface } from '../../scripts/reading-outline';
   import { ReaderFind, type FindUI } from './_long-form/reader-find';
   import { glide } from './_long-form/outline';
-  import type { OutlineRow } from './_long-form/book';
+  import type { OutlineRow } from '../../lib/book';
 
   interface Data {
     rows: OutlineRow[];
@@ -1355,8 +1041,17 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
      */
     function contentsMark(art: Element | null, press: () => void): HTMLButtonElement | null {
       const line = art?.querySelector(':scope > h1 + div');
+      // The shipped PostArticle renders its own from five headings up (phase
+      // A); a chapter's page may have fewer, and gets this bench's clone.
+      const shipped = line?.querySelector<HTMLButtonElement>('.lfr-contents');
+      if (shipped) {
+        if (shipped.dataset.lfrWired) return null;
+        shipped.dataset.lfrWired = '1';
+        shipped.addEventListener('click', press);
+        return shipped;
+      }
       const tpl = document.querySelector<HTMLTemplateElement>('template[data-lfr-mark]');
-      if (!line || !tpl || line.querySelector('.lfr-contents')) return null;
+      if (!line || !tpl) return null;
       const dot = document.createElement('span');
       dot.className = 'font-sans';
       dot.setAttribute('aria-hidden', 'true');

@@ -841,6 +841,32 @@
     margin-top: 1.6em;
     margin-bottom: 0.4em;
   }
+  /*
+    H4 — the minor heading (plan 47, step 3). Until 2026-12-05 it had NO rule
+    anywhere: the reset strips every heading to body text and only h2/h3 were
+    styled, so a book's H4s rendered as plain paragraphs.
+
+    ⚠ ITALIC, NOT BOLD. Long pieces here open their paragraphs with a bold
+    claim (the manifesto has ~60), and a bold H4 at body size would be one more
+    of them. Upright serif is H2/H3's; a quiet italic a touch over body size is
+    the next step down, and reads as a heading because it stands on its own
+    line. Michael approved it in the lab.
+  */
+  .reading h4 {
+    font-family: var(--font-serif);
+    font-style: italic;
+    font-weight: 400;
+    font-size: 1.2rem;
+    line-height: 1.4;
+    margin-top: 1.5em;
+    margin-bottom: 0.3em;
+    color: var(--color-base-content);
+  }
+  /* A section link (`/blog/<slug>#<heading>`) lands with the heading clear of
+     the sticky site bar, even before any script has run. */
+  .reading > :is(h1, h2, h3, h4, h5, h6)[id] {
+    scroll-margin-top: 4.5rem;
+  }
   .reading blockquote {
     border-inline-start: 2px solid var(--color-primary);
     padding-inline-start: 1.25rem;

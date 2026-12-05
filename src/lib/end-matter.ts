@@ -1,7 +1,7 @@
-// The piece's notes, as the long-form lab recognises them (docs/plans/47).
-// Shared by the server (`book.ts`) and both outlines (`outline.ts`), so the
-// writing bench and the reader set the same row apart. No imports: it is
-// loaded on both sides.
+// A piece's notes, as its contents recognise them (docs/plans/47).
+// Shared by the server (`book.ts`) and every outline drawn in the browser, so
+// the writing outline and the reader's contents set the same row apart. No
+// imports: it is loaded on both sides.
 //
 // ⚠ A STAND-IN FOR STEP 5, NOT ITS ANSWER. Michael wants the contents to reach
 // the citations as well as the sections (2026-12-04), and the site renders no

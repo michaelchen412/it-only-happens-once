@@ -51,6 +51,8 @@
 */
 import { Icon } from 'astro-icon/components';
 import BackToTop from './BackToTop.astro';
+import ContentsDrawer from './ContentsDrawer.astro';
+import ContentsRail from './ContentsRail.astro';
 
 interface Props {
   /**
@@ -78,11 +80,25 @@ interface Props {
    * the suite there is no room to drop, so it is omitted.
    */
   room?: string;
+  /**
+   * The contents of a long piece opened here (plan 47): a rail beside the text
+   * on a wide screen, a sheet from the left on a narrow one. On by default —
+   * every essay this sheet shows is a PostArticle, which offers them from five
+   * headings up. Off only for the long-form lab, whose chapter harness brings
+   * its own until chapters ship (phase B).
+   */
+  contents?: boolean;
 }
-const { returnLabel, room } = Astro.props;
+const { returnLabel, room, contents = true } = Astro.props;
 ---
 
 <dialog id="site-reader" class="reader drawer-dialog" aria-label="Reading view" data-reader-room={room}>
+  {
+    /* ⚠ BESIDE `.reader-scroll`, NEVER INSIDE `.reader-inner`, whose children
+      are replaced on every open. Hidden until a piece with contents is open
+      and the reader asks for them (styles/contents.css). */
+  }
+  {contents && <ContentsRail surface="sheet" />}
   {
     /* Inside the scroller rather than absolutely positioned over it, which is
       what the ✕ was. `position: sticky` then costs the sheet ~44px of height
@@ -120,6 +136,7 @@ const { returnLabel, room } = Astro.props;
   </div>
   <BackToTop scroller="#site-reader .reader-scroll" inDialog />
 </dialog>
+{contents && <ContentsDrawer surface="sheet" />}
 
 <script>
   import { navigate } from 'astro:transitions/client';
@@ -127,6 +144,8 @@ const { returnLabel, room } = Astro.props;
   import { initReveal } from '../scripts/reveal';
   import { initShareMark } from '../scripts/share-mark';
   import { renderTimestamps } from '../scripts/timestamp';
+  import { onPage } from '../scripts/page';
+  import { bootSheetContents } from '../scripts/reading-contents';
 
   /**
    * ⚠ THE SHEET CARRIES THE BEHAVIOUR FOR THE CONTENT IT MATERIALISES, and it
@@ -159,6 +178,9 @@ const { returnLabel, room } = Astro.props;
    */
   initReveal();
   initShareMark();
+  // The contents of whatever long piece the sheet opens (plan 47) — rebuilt on
+  // every fill, from the headings the piece rendered.
+  onPage(bootSheetContents);
 
   const PREFIX = 'read=';
 

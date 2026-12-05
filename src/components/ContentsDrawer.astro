@@ -1,0 +1,39 @@
+---
+/*
+  ContentsDrawer — a piece's contents on a narrow screen: `.drawer-dialog`,
+  mirrored to slide in from the left (styles/contents.css). Plan 47, phase A;
+  the wide-screen equivalent is ContentsRail, and which one the icon opens is
+  decided at the press, so a window resized between presses gets whichever
+  now fits.
+
+  ⚠ THE SHEET'S DRAWER IS NOT INSIDE THE READER'S DIALOG, and needs not be: a
+  modal opened over another modal goes above it in the top layer, and Escape
+  reaches only the topmost — so it closes the contents and leaves the reading
+  where it was, with no interception.
+*/
+import { Icon } from 'astro-icon/components';
+import '../styles/outline.css';
+import '../styles/contents.css';
+
+interface Props {
+  surface: 'page' | 'sheet';
+  title?: string;
+}
+const { surface, title = '' } = Astro.props;
+---
+
+<dialog class="drawer-dialog lfr-drawer" id={`lfr-drawer-${surface}`} aria-label="Contents" data-lfr-drawer={surface}>
+  <div class="lfr-drawer-head">
+    <span class="lfr-label">
+      <Icon name="ph:list-bullets" class="lfr-label-icon" />
+      Contents
+    </span>
+    <button type="button" class="lfr-icon-btn" data-close aria-label="Close the contents">
+      <Icon name="ph:x" />
+    </button>
+  </div>
+  <button type="button" class="lfr-work" data-lfr-start title="Go to the beginning">{title}</button>
+  <div class="lfr-drawer-body" data-lf-scrollbox>
+    <ol class="lf-list" data-lfr-list></ol>
+  </div>
+</dialog>

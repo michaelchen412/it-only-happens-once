@@ -7,8 +7,9 @@
 // so the whole site's safety shouldn't rest on one uncontrolled sink — a stray
 // <script>/onerror/`javascript:` must never reach a reader. Callers wrap the
 // output in `.reading` so it picks up the article typography from app.css.
-import { Marked, marked, type RendererObject, type Tokens } from 'marked';
+import { Marked, marked, type MarkedExtension, type RendererObject, type Token, type Tokens } from 'marked';
 import sanitizeHtml from 'sanitize-html';
+import { headingSlugger, headingTextOf } from './book';
 import { imageDims } from './essay-image-attrs';
 import { countWords, minutesForWords } from './reading';
 import { MIN_SEARCH, highlight } from './search-highlight';
@@ -27,6 +28,15 @@ const SANITIZE: sanitizeHtml.IOptions = {
     // The search highlight below, and only that — `allowedClasses` pins the
     // value, so an authored `<mark class="anything-else">` still loses it.
     mark: ['class'],
+    // A heading's anchor (`headingIds` below) — the ONE place an `id` survives.
+    // Everywhere else it is still dropped: an id is a global name on the page,
+    // and the only ones a body may claim are those its own headings were given.
+    h1: ['id'],
+    h2: ['id'],
+    h3: ['id'],
+    h4: ['id'],
+    h5: ['id'],
+    h6: ['id'],
   },
   allowedClasses: { code: ['language-*', 'lang-*'], mark: ['hl'] },
   allowedSchemes: ['http', 'https', 'mailto', 'tel'],
@@ -130,6 +140,20 @@ export interface RenderOptions {
    * unmarked hit rather than by breaking the markup.
    */
   highlight?: string;
+  /**
+   * Give each top-level heading an `id` — its name in a link (`#3-inheritance`)
+   * and what the reader's contents jump to (plan 47, phase A).
+   *
+   * ⚠ OPT-IN, FOR AN ESSAY'S BODY. An id is a name on the whole page, and this
+   * renderer draws thirty-odd surfaces — a note, a quote, a goal, a check-in —
+   * several of them many to a page, where two bodies each with a "Notes"
+   * heading would claim one id twice. `PostArticle` is the one surface whose
+   * headings are sections a reader navigates, so it is the one that asks.
+   *
+   * The names are `lib/book.ts`'s, from the same lexer tokens, so an outline
+   * row's slug and the rendered heading's id are one string by construction.
+   */
+  headingIds?: boolean;
 }
 
 /** Marked's own escaping rule, applied per segment (see `highlight` above). */
@@ -153,6 +177,39 @@ function markingRenderer(term: string): RendererObject {
   };
 }
 
+/** A heading token that has been given its anchor (`HEADING_IDS`). */
+type AnchoredHeading = Tokens.Heading & { anchor?: string };
+
+/**
+ * Stamps every TOP-LEVEL heading with its slug, then renders the slug as the
+ * heading's `id`. ⚠ THE NAMES ARE CHOSEN IN A HOOK, NOT IN THE RENDERER: the
+ * slugger is stateful per piece (a second "Notes" is `notes-2`), and a hook
+ * runs once per parse with the whole token list in hand, so the state lives
+ * and dies inside one call. A renderer keeping it would carry it into the next
+ * essay. The heading markup is marked's own (`Renderer.prototype.heading`)
+ * plus the attribute — the slug is `[a-z0-9-]` by construction, so it needs no
+ * escaping.
+ */
+const HEADING_IDS: MarkedExtension = {
+  hooks: {
+    processAllTokens(tokens: Token[]) {
+      const slug = headingSlugger();
+      for (const t of tokens)
+        if (t.type === 'heading') (t as AnchoredHeading).anchor = slug(headingTextOf(t as Tokens.Heading));
+      return tokens;
+    },
+  },
+  renderer: {
+    heading(token: AnchoredHeading): string {
+      const id = token.anchor ? ` id="${token.anchor}"` : '';
+      return `<h${token.depth}${id}>${this.parser.parseInline(token.tokens)}</h${token.depth}>\n`;
+    },
+  },
+};
+
+/** Built once: the essay renderer, which is called on every permalink and feed page. */
+const anchored = new Marked({ gfm: true, breaks: false }).use(HEADING_IDS);
+
 /** Markdown string → sanitized HTML string (for `set:html`). Empty in → empty out. */
 export function renderMarkdown(md: string | null | undefined, opts: RenderOptions = {}): string {
   if (!md || !md.trim()) return '';
@@ -163,10 +220,10 @@ export function renderMarkdown(md: string | null | undefined, opts: RenderOption
   // essay rendered by every later request this server handles.
   const html =
     term.length >= MIN_SEARCH
-      ? (new Marked({ gfm: true, breaks }).use({ renderer: markingRenderer(term) }).parse(md, {
-          async: false,
-        }) as string)
-      : (marked.parse(md, { async: false, breaks }) as string);
+      ? ((opts.headingIds ? new Marked({ gfm: true, breaks }).use(HEADING_IDS) : new Marked({ gfm: true, breaks }))
+          .use({ renderer: markingRenderer(term) })
+          .parse(md, { async: false }) as string)
+      : ((opts.headingIds ? anchored : marked).parse(md, { async: false, breaks }) as string);
   return sanitizeHtml(html, SANITIZE);
 }
 

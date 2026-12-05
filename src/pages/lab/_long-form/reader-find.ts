@@ -23,9 +23,9 @@
 // not something every chapter page should carry.
 
 import { MIN_SEARCH } from '../../../lib/search-highlight';
-import type { OutlineRow } from './book';
+import type { OutlineRow } from '../../../lib/book';
 import { glide, keepInBox, renderHits, type Match } from './outline';
-import type { ReadingOutline, Surface } from './reading';
+import type { ReadingOutline, Surface } from '../../../scripts/reading-outline';
 
 /** A match, and where it is on its chapter's page. */
 export interface ReaderMatch extends Match {
