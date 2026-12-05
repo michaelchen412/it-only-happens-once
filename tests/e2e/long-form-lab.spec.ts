@@ -493,12 +493,6 @@ test.describe('the long-form lab', () => {
       const sheet = await open(page, '?piece=book');
       const before = await outline(sheet);
       const [, second] = sectionAt(before, 1); // chapter 1's second section
-      // A paragraph is not a handle: Alt+↑ there leaves the structure alone.
-      await next(headings(sheet).nth(1)).click();
-      await page.keyboard.press('Alt+ArrowUp');
-      await page.waitForTimeout(150);
-      expect(await outline(sheet)).toEqual(before);
-
       await sheet.locator(`.lf-item[data-i="${second}"]`).click(); // jump there: the caret lands in it
       const h = headings(sheet).nth(second);
       const name = (await h.textContent())!.trim();
@@ -517,6 +511,47 @@ test.describe('the long-form lab', () => {
       await expect(moved).toHaveText(name);
       expect(Math.abs((await offsetInScroller(sheet, moved)) - y)).toBeLessThanOrEqual(2);
       expect(await caretIn()).toBe(name);
+    });
+
+    test('Alt+↑ in a paragraph moves the paragraph — across a heading too — and keeps it under your eyes', async ({
+      page,
+    }) => {
+      // Michael, 2026-12-05: one key, "move what the caret is in".
+      const sheet = await open(page, '?piece=book');
+      const h3 = headings(sheet).nth(1); // chapter 1's first section
+      const name = (await h3.textContent())!.trim();
+      await sheet.locator('.lf-item[data-i="1"]').click();
+      await expect.poll(() => offsetInScroller(sheet, h3)).toBeLessThan(80);
+      const para = next(h3);
+      const text = (await para.textContent())!;
+      await para.click();
+      const y = await offsetInScroller(sheet, para);
+      await page.keyboard.press('Alt+ArrowUp');
+      // Up past its heading: the last paragraph of the chapter's introduction.
+      const moved = h3.locator('xpath=preceding-sibling::*[1]');
+      await expect(moved).toHaveText(text);
+      await expect(h3).toHaveText(name); // the heading stays put
+      await expect(sheet.locator('[data-lf-status]')).toHaveText('Moved the paragraph up');
+      expect(Math.abs((await offsetInScroller(sheet, moved)) - y)).toBeLessThanOrEqual(2);
+      const caretIn = await page.evaluate(() => {
+        const n = window.getSelection()?.anchorNode;
+        return (n instanceof Element ? n : n?.parentElement)?.closest('p')?.textContent;
+      });
+      expect(caretIn).toBe(text);
+      await page.keyboard.press(`${mod}+KeyZ`);
+      await expect(next(h3)).toHaveText(text);
+    });
+
+    test('one chapter at a time: nothing goes above the chapter’s own heading', async ({ page }) => {
+      const sheet = await open(page, '?piece=book');
+      await sheet.locator('[data-view="chapter"]').click();
+      const h2 = sheet.locator('#ws-editor .tiptap-doc > h2');
+      const intro = next(h2);
+      const text = (await intro.textContent())!;
+      await intro.click();
+      await page.keyboard.press('Alt+ArrowUp');
+      await expect(sheet.locator('[data-lf-status]')).toHaveText('Already first');
+      await expect(next(h2)).toHaveText(text);
     });
 
     test('one chapter at a time: chapters trade places as chapters, and ⌘Z puts them back', async ({ page }) => {
@@ -552,6 +587,11 @@ test.describe('the long-form lab', () => {
       const focus = sheet.locator('[data-lf-focus]');
       await focus.click();
       await expect(focus).toHaveAttribute('aria-pressed', 'true');
+      // It starts at the top level: on the book, the whole chapter you are in.
+      const h3s = sheet.locator('#ws-editor .tiptap-doc > h3');
+      await expect(next(h2s.nth(0))).toBeVisible();
+      await expect(next(h3s.nth(1))).toBeVisible(); // a later section of chapter 1, not folded
+      await expect(next(h2s.nth(1))).toBeHidden();
       // A row clicked in focus is the section in focus, at its own level.
       await sheet.locator('.lf-row[style*="--depth: 0"]').nth(2).locator('.lf-item').click();
       await expect(next(h2s.nth(2))).toBeVisible();
@@ -578,6 +618,27 @@ test.describe('the long-form lab', () => {
       await expect(focus).toHaveAttribute('aria-pressed', 'false');
       await expect(next(h2s.nth(2))).toBeVisible();
       expect(Math.abs((await offsetInScroller(sheet, h2s.nth(4))) - y)).toBeLessThanOrEqual(2);
+    });
+
+    test('Focus in one chapter works a level down — the chapter is already all there is', async ({ page }) => {
+      const sheet = await open(page, '?piece=book');
+      await sheet.locator('[data-view="chapter"]').click();
+      const h2 = sheet.locator('#ws-editor .tiptap-doc > h2');
+      const h3s = sheet.locator('#ws-editor .tiptap-doc > h3');
+      await sheet.locator('[data-lf-focus]').click();
+      // A step into a section narrows to it — the introduction folds too.
+      await h3s.nth(1).click();
+      await expect(next(h3s.nth(1))).toBeVisible();
+      await expect(next(h3s.nth(0))).toBeHidden();
+      await expect(next(h2)).toBeHidden();
+      await expect(h2).toBeVisible();
+      // Turn the page: the next chapter arrives whole, and narrows on the first step in.
+      await sheet.locator('[data-lf-turn-to="next"]').click();
+      await expect(h2).toHaveText(/^2\. /);
+      await expect(next(h2)).toBeVisible();
+      await h3s.nth(2).click();
+      await expect(next(h2)).toBeHidden();
+      await expect(next(h3s.nth(2))).toBeVisible();
     });
 
     test('H4 is a button, nests under H3 in the outline, and does not read as body text', async ({ page }) => {

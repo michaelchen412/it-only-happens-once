@@ -1,7 +1,9 @@
 // The long-form lab's shaping tools (docs/plans/47 · step 3). Client-side.
 //
 //   W4 · MOVE A SECTION — drag a row in the outline, or Alt+↑/↓ on a row or
-//        on a heading in the text; ⌘Z puts it back.
+//        on a heading in the text; ⌘Z puts it back. Alt+↑/↓ in a PARAGRAPH
+//        moves the paragraph (`blockMove`): one key, "move what the caret is
+//        in" — and a heading's block is its whole section.
 //   W5 · FOCUS ON ONE SECTION — every other section folds to its heading.
 //   W6 · AN H4 BUTTON — see the writing bench; nothing here.
 //
@@ -34,7 +36,7 @@
 
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import type { Entry } from './outline';
 
 /** Where the moved section would go: in front of outline row `before`, or (-1) at the end. */
@@ -126,11 +128,45 @@ export function moveSection(editor: Editor, from: number, to: number, target: nu
   const at = target > from ? target - (to - from) : target;
   const tr = state.tr.delete(from, to).insert(at, content);
   const sel = state.selection;
-  if (sel instanceof TextSelection && sel.from >= from && sel.to <= to) {
-    tr.setSelection(TextSelection.create(tr.doc, sel.anchor - from + at, sel.head - from + at));
+  if (sel.from >= from && sel.to <= to) {
+    if (sel instanceof TextSelection)
+      tr.setSelection(TextSelection.create(tr.doc, sel.anchor - from + at, sel.head - from + at));
+    else if (sel instanceof NodeSelection) tr.setSelection(NodeSelection.create(tr.doc, sel.from - from + at));
   }
   editor.view.dispatch(tr);
   return at;
+}
+
+/**
+ * Alt+↑ / Alt+↓ with the caret in body text: the top-level blocks from
+ * `first` to `last` (a paragraph, a list, a quote — or every block a selection
+ * touches) trade places with the block before or after them. Returns the
+ * range and where it goes, or null at an edge.
+ *
+ * ⚠ IT CROSSES HEADINGS. A paragraph moved up past its section's heading
+ * becomes the last paragraph of the section before — the same rule a section
+ * follows at a chapter's edge, so holding Alt and tapping walks a paragraph
+ * anywhere in the piece. The headings themselves stay put; only a heading
+ * moves its section.
+ *
+ * `pinned`: the first block is fixed — in the chapter view it is the
+ * chapter's own heading, and nothing may go above it (it would sit over the
+ * chapter's title, and belong to the chapter before).
+ */
+export function blockMove(
+  doc: PMNode,
+  first: number,
+  last: number,
+  up: boolean,
+  pinned: boolean,
+): { from: number; to: number; target: number } | null {
+  if (up ? first === 0 || (pinned && first === 1) : last >= doc.childCount - 1) return null;
+  let from = 0;
+  for (let i = 0; i < first; i++) from += doc.child(i).nodeSize;
+  let to = from;
+  for (let i = first; i <= last; i++) to += doc.child(i).nodeSize;
+  const target = up ? from - doc.child(first - 1).nodeSize : to + doc.child(last + 1).nodeSize;
+  return { from, to, target };
 }
 
 /** `list` with the item at `from` moved in front of the item now at `before` (or to the end). */
@@ -168,16 +204,21 @@ export function focusRange(own: Entry[], f: Focus, size: number): [number, numbe
 }
 
 /**
- * The section to focus once the caret is at `at`: the one it is in, at the
- * depth already in focus or shallower — so wandering from one H3 into the
- * next keeps an H3 in focus, and stepping onto a chapter's heading widens to
- * the chapter. Before the first heading, the opening.
+ * The section to focus once the caret is at `at`: the one it is in, at
+ * `level` or shallower — so wandering from one H3 into the next keeps an H3 in
+ * focus, and stepping onto a chapter's heading (or into its introduction,
+ * which belongs to no section below it) gives the chapter. Before the first
+ * heading, the opening.
+ *
+ * `level` is the depth Focus WORKS at, which is not always the depth of what
+ * is in focus right now: in a chapter's introduction the chapter is in focus,
+ * and the first step into one of its sections narrows back to the section.
  */
-export function focusAt(own: Entry[], at: number, depth: number): Focus {
+export function focusAt(own: Entry[], at: number, level: number): Focus {
   let k = -1;
   for (let i = 0; i < own.length && own[i].pos <= at; i++) k = i;
   if (k < 0) return { pos: 0, depth: -1 };
-  while (own[k].parent >= 0 && own[k].depth > Math.max(depth, 0)) k = own[k].parent;
+  while (own[k].parent >= 0 && own[k].depth > Math.max(level, 0)) k = own[k].parent;
   return { pos: own[k].pos, depth: own[k].depth };
 }
 

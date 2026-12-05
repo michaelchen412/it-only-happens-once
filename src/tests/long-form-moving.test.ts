@@ -10,9 +10,18 @@
 import { describe, expect, it } from 'vitest';
 import { getSchema } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
-import { Node } from '@tiptap/pm/model';
+import { Node, Slice } from '@tiptap/pm/model';
 import { outlineOf } from '../pages/lab/_long-form/outline';
-import { focusAt, focusCss, focusRange, reorder, sectionOf, slotsFor, stepSlot } from '../pages/lab/_long-form/moving';
+import {
+  blockMove,
+  focusAt,
+  focusCss,
+  focusRange,
+  reorder,
+  sectionOf,
+  slotsFor,
+  stepSlot,
+} from '../pages/lab/_long-form/moving';
 
 const schema = getSchema([StarterKit]);
 const h = (level: number, t: string) => ({ type: 'heading', attrs: { level }, content: [{ type: 'text', text: t }] });
@@ -110,6 +119,41 @@ describe('Alt+↑ / Alt+↓', () => {
   });
 });
 
+describe('Alt+↑ / Alt+↓ in a paragraph', () => {
+  // Block indices in the fixture: 0 opening, 1 ## One, 2 one intro, 3 ### 1.1, 4 a, …
+  const text = (i: number) => doc.child(i).textContent;
+  /** The fixture's blocks after the move, by text. */
+  const after = (m: { from: number; to: number; target: number }) => {
+    const moved = doc.slice(m.from, m.to).content;
+    const at = m.target > m.from ? m.target - (m.to - m.from) : m.target;
+    const out = doc.replace(m.from, m.to, Slice.empty).replace(at, at, new Slice(moved, 0, 0));
+    return Array.from({ length: out.childCount }, (_, i) => out.child(i).textContent);
+  };
+
+  it('trades places with the block before or after it', () => {
+    expect(after(blockMove(doc, 4, 4, false, false)!).slice(3, 7)).toEqual(['1.1', '1.1.a', 'a', 'b']);
+    expect(after(blockMove(doc, 6, 6, true, false)!).slice(3, 7)).toEqual(['1.1', 'a', 'b', '1.1.a']);
+  });
+
+  it('crosses a heading into the section before — the headings stay put', () => {
+    // "a", first under 1.1, moved up: the last block of chapter One's intro.
+    expect(after(blockMove(doc, 4, 4, true, false)!).slice(1, 5)).toEqual(['One', 'one intro', 'a', '1.1']);
+  });
+
+  it('moves a selection’s blocks together', () => {
+    const m = blockMove(doc, 10, 12, true, false)!;
+    expect(after(m).slice(8)).toEqual(['c', 'two intro', '2.1', 'd', 'Two']);
+  });
+
+  it('stops at the ends, and never above a chapter’s own heading', () => {
+    expect(blockMove(doc, 0, 0, true, false)).toBeNull();
+    expect(blockMove(doc, doc.childCount - 1, doc.childCount - 1, false, false)).toBeNull();
+    // In a chapter's document the first block is its heading: block 1 cannot pass it.
+    expect(blockMove(doc, 1, 1, true, true)).toBeNull();
+    expect(text(1)).toBe('One');
+  });
+});
+
 describe('reorder', () => {
   it('moves an item in front of another, or to the end', () => {
     expect(reorder(['a', 'b', 'c', 'd'], 1, 3)).toEqual(['a', 'c', 'b', 'd']);
@@ -127,6 +171,12 @@ describe('focus', () => {
     expect(focusAt(entries, entries[at('Two')].pos + 1, 1)).toEqual({ pos: entries[at('Two')].pos, depth: 0 });
     // Before the first heading: the opening.
     expect(focusAt(entries, 1, 1)).toEqual({ pos: 0, depth: -1 });
+    // In a chapter's introduction, at the section level: the chapter — it
+    // belongs to no section below it.
+    expect(focusAt(entries, entries[at('One')].pos + 'One'.length + 4, 1)).toEqual({
+      pos: entries[at('One')].pos,
+      depth: 0,
+    });
   });
 
   it('loses its section when the heading it was kept by is gone', () => {

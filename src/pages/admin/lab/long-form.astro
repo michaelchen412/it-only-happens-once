@@ -108,9 +108,9 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     </p>
     <p class="lf-quiet">
       <b>Step 3 · shaping.</b> Drag a row in the outline by its <span aria-hidden="true">⋮⋮</span> to move that section with
-      everything under it, or <kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd> on a row or with the caret in a heading; <kbd>⌘Z</kbd>
-      puts it back. The frame beside the view icons focuses on the section you are in and folds the rest to their headings.
-      And there is an <b>H4</b>.
+      everything under it, or <kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd> on a row or with the caret in a heading — in a paragraph,
+      the same keys move the paragraph; <kbd>⌘Z</kbd> puts it back. The frame beside the view icons focuses on the section
+      you are in and folds the rest to their headings. And there is an <b>H4</b>.
     </p>
     <button type="button" class="btn btn-primary btn-sm mt-4 normal-case" data-lf-open>Open the sheet</button>
   </div>
@@ -723,6 +723,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   import { undoDepth } from '@tiptap/pm/history';
   import { TextSelection } from '@tiptap/pm/state';
   import {
+    blockMove,
     focusAt,
     focusCss,
     focusRange,
@@ -821,6 +822,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     // or null; and the chapter moves ⌘Z can still take back (see
     // `undoChapterMove`).
     let inFocus: Focus | null = null;
+    /** The depth Focus works at (see `focusAt`): 0 the top level, 1 a section in a chapter… */
+    let focusLevel = 0;
     const chapterMoves: { was: Part[]; part: Part; depth: number }[] = [];
 
     const handle = mountRichEditor({
@@ -967,7 +970,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       editor.view.updateState(p.state ?? freshState(editor, p.doc));
       // A focus is a position in the chapter you left; in the new one, the
       // chapter itself is in focus (or its opening) until you step elsewhere.
-      if (inFocus) inFocus = focusAt(ownOutline(), 0, 0);
+      if (inFocus) inFocus = focusAt(ownOutline(), 0, focusLevel);
       scroller.scrollTop = 0;
       refresh();
     }
@@ -1231,7 +1234,10 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       const target = e;
       // In focus, the row you click is the section in focus — at its own
       // level, so clicking a chapter widens to it and an H4 narrows to it.
-      if (inFocus) focusOn(synthetic(i) ? { pos: 0, depth: -1 } : { pos: e.pos, depth: e.depth });
+      if (inFocus) {
+        focusLevel = synthetic(i) ? 0 : e.depth;
+        focusOn(synthetic(i) ? { pos: 0, depth: -1 } : { pos: e.pos, depth: e.depth });
+      }
       await moving(() => jumpTo(editor, target, scroller));
     }
     /*
@@ -1321,7 +1327,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       }
       // A match folded out of sight: its section comes into focus first, or
       // there is nothing on screen to scroll to.
-      if (inFocus && !inRange(m.from)) focusOn(focusAt(ownOutline(), m.from, inFocus.depth));
+      if (inFocus && !inRange(m.from)) focusOn(focusAt(ownOutline(), m.from, focusLevel));
       hit = n;
       markHit();
       await moving(() => jumpToMatch(editor, m, scroller, select));
@@ -1494,7 +1500,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
      * page does about it:
      *   text — Alt+↑/↓ with the caret in the heading. The heading stays where
      *          it is on screen and the piece rearranges around it: you are
-     *          holding it, and your eyes are on it.
+     *          holding it, and your eyes are on it — so no wash either, which
+     *          on every tap of a walk would only flicker (`holdAt`).
      *   rail — a drag, or Alt+↑/↓ on a row. The page glides to where the
      *          section landed and washes it, because you were looking at the
      *          outline, not at the text; focus stays on the row, so Alt+↑/↓
@@ -1512,17 +1519,12 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       // out of the focus brings the focus with it — the page follows what
       // you moved, and in focus, only what is in focus can be followed.
       if (inFocus && focusInside >= 0) inFocus = { ...inFocus, pos: at + focusInside };
-      else if (inFocus && !inRange(at)) inFocus = focusAt(ownOutline(), at, inFocus.depth);
+      else if (inFocus && !inRange(at)) inFocus = focusAt(ownOutline(), at, focusLevel);
       flush();
       announce(`Moved “${e.text}”`);
+      if (from === 'text') return holdAt(at, y0);
       const el = editor.view.nodeDOM(at);
       if (!(el instanceof HTMLElement)) return;
-      if (from === 'text') {
-        stopGlide(scroller); // a jump still landing would undo this
-        scroller.scrollTop += el.getBoundingClientRect().top - y0;
-        flash(el);
-        return;
-      }
       const i = entries.findIndex((x, j) => x.part === e.part && x.pos === at && !synthetic(j));
       if (i < 0) return;
       current = i;
@@ -1612,14 +1614,26 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       true,
     );
 
+    /** Put the block now at `at` back where it was on screen (`y0`): you are holding it. */
+    function holdAt(at: number, y0: number) {
+      const el = editor.view.nodeDOM(at);
+      if (!(el instanceof HTMLElement)) return;
+      stopGlide(scroller); // a jump still landing would undo this
+      scroller.scrollTop += el.getBoundingClientRect().top - y0;
+    }
+
     /*
       ALT+↑/↓ — THE HOUSE'S REORDER KEYS (scripts/list-reorder.ts), on a row in
-      the outline or with the caret in a heading. In the text it acts ONLY in
-      a heading: the heading is where a section is held, and Alt+↑ in a
-      paragraph moving the whole section around it would be a large thing to
-      do by accident. ⚠ ON A MAC THIS TAKES ⌥↑ IN A HEADING, which otherwise
-      moves the caret to the start of the line — a heading is one line, so
-      little is lost; shipped, worth Michael's say.
+      the outline or in the text. In the text it MOVES WHAT THE CARET IS IN:
+      in a heading, the heading's whole section; in a paragraph, the paragraph
+      (a list or a quote as one block; a selection, every block it touches).
+      Michael, 2026-12-05, taking the recommendation: the manifesto is a run
+      of bold-claim paragraphs, reordering them is the edit it invites, and
+      they have no row in the outline to drag. It crosses headings — see
+      `blockMove`.
+      ⚠ ON A MAC THIS TAKES ⌥↑/⌥↓, which in a paragraph is a real caret move
+      (to the paragraph's start or end) — a bigger loss than in a one-line
+      heading. Michael writes on Windows; shipped, the Mac may want ⌥⇧↑.
     */
     function stepRow(k: number, up: boolean, from: 'text' | 'rail') {
       const [a, b] = spanOf(k);
@@ -1654,18 +1668,50 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
           return;
         }
         if (!altArrow(e)) return;
-        const { $head } = editor.state.selection;
-        if ($head.depth !== 1 || $head.parent.type.name !== 'heading') return;
-        flush();
-        const at = $head.before(1);
-        const k = entries.findIndex((x, j) => x.part === here() && x.pos === at && !synthetic(j));
-        if (k < 0) return;
+        const up = e.key === 'ArrowUp';
+        const { doc, selection } = editor.state;
+        const first = selection.$from.index(0);
+        let last = selection.$to.index(0);
+        // A selection ending at the very start of a block does not touch it.
+        if (last > first && selection.$to.parentOffset === 0) last--;
+        const blocks = Array.from({ length: last - first + 1 }, (_, i) => doc.child(first + i));
+        if (blocks[0].type.name === 'heading' && blocks.length === 1) {
+          // A heading: its section.
+          flush();
+          const at = selection.$from.before(1);
+          const k = entries.findIndex((x, j) => x.part === here() && x.pos === at && !synthetic(j));
+          if (k < 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          return stepRow(k, up, 'text');
+        }
+        // A selection reaching into a heading would carry a heading without its
+        // section — that is two different moves, so it is neither.
+        if (blocks.some((b) => b.type.name === 'heading')) return;
         e.preventDefault();
         e.stopPropagation();
-        stepRow(k, e.key === 'ArrowUp', 'text');
+        const m = blockMove(doc, first, last, up, view === 'chapter' && !parts[active]?.opening);
+        if (!m) return announce(up ? 'Already first' : 'Already last');
+        const was = editor.view.nodeDOM(m.from);
+        const y0 = was instanceof HTMLElement ? was.getBoundingClientRect().top : 0;
+        const at = moveSection(editor, m.from, m.to, m.target);
+        flush();
+        holdAt(at, y0);
+        const name = blocks.length > 1 ? `${blocks.length} blocks` : (BLOCK_NAMES[blocks[0].type.name] ?? 'the block');
+        announce(`Moved ${name} ${up ? 'up' : 'down'}`);
       },
       true,
     );
+
+    const BLOCK_NAMES: Record<string, string> = {
+      paragraph: 'the paragraph',
+      bulletList: 'the list',
+      orderedList: 'the list',
+      blockquote: 'the quote',
+      image: 'the image',
+      codeBlock: 'the code',
+      horizontalRule: 'the divider',
+    };
 
     // ── Dragging a row ──
     const railBody = $<HTMLElement>('[data-lf-scrollbox]');
@@ -1784,9 +1830,18 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       ⚠ IT FOLLOWS YOU, LIKE THE OUTLINE. Focus is "the section you are in",
       not "the section you picked": step onto another heading — arrow keys,
       a click on a folded heading, find, undo — and that section is the one
-      in focus, at the same level (`focusAt`). A click on a row in the outline
-      focuses exactly that row, at its own level: that is how you widen from a
-      section to its chapter, or narrow to an H4.
+      in focus, at the level Focus works at (`focusLevel`, `focusAt`). A click
+      on a row in the outline focuses exactly that row and sets the level to
+      its own: that is how you widen from a section to its chapter, or narrow
+      to an H4.
+
+      IT STARTS AT THE TOP LEVEL OF WHAT IS IN THE EDITOR (Michael,
+      2026-12-05, taking the recommendation): the whole piece → its top-level
+      section, a chapter of the book or a section of the manifesto; one
+      chapter → a section inside it, because focusing the chapter would fold
+      nothing. The first build started at the innermost section, which on the
+      book was usually an H4 a few paragraphs long — you would widen it every
+      time. Narrowing is one click on a row.
 
       What folds is the body of every other section; their headings stay, so
       the piece reads as its outline around the one part opened out. Off when
@@ -1828,7 +1883,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       if (!r) {
         // The heading it was kept by is gone — deleted, or carried off by an
         // undo. The caret says where you are now.
-        inFocus = focusAt(own, editor.state.selection.head, inFocus.depth);
+        inFocus = focusAt(own, editor.state.selection.head, focusLevel);
         r = focusRange(own, inFocus, docSize())!;
       }
       const css = focusCss(editor.state.doc, r[0], r[1], '#wsheet.lf #ws-editor .tiptap-doc');
@@ -1846,9 +1901,10 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     }
     focusBtn.addEventListener('click', () => {
       if (inFocus) return unfocus();
-      // What you are looking at: the section at the reading line, which is
-      // the row the outline has marked.
-      focusOn(focusAt(ownOutline(), posAtReadingLine(editor, scroller), 99));
+      // Where you are looking — the reading line — at the top level of what
+      // the editor holds (see above).
+      focusLevel = view === 'chapter' ? 1 : 0;
+      focusOn(focusAt(ownOutline(), posAtReadingLine(editor, scroller), focusLevel));
     });
     // ⚠ ON EVERY EDIT, NOT A FRAME LATER. The fold is counted in blocks, so a
     // new paragraph shifts the count by one — and for the frame a refresh
@@ -1859,9 +1915,13 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       inFocus = { ...inFocus, pos: transaction.mapping.map(inFocus.pos, 1) };
       applyFocus();
     });
+    // Every caret move, not only one that leaves the focus: from a chapter's
+    // introduction (the chapter in focus) into one of its sections narrows
+    // to the section, though the caret never left the chapter.
     editor.on('selectionUpdate', () => {
-      if (!inFocus || !editor.isFocused || inRange(editor.state.selection.head)) return;
-      focusOn(focusAt(ownOutline(), editor.state.selection.head, inFocus.depth));
+      if (!inFocus || !editor.isFocused) return;
+      const f = focusAt(ownOutline(), editor.state.selection.head, focusLevel);
+      if (f.pos !== inFocus.pos || f.depth !== inFocus.depth) focusOn(f);
     });
 
     // ── Step 3 · An H4 button (W6) ───────────────────────────────────────────
