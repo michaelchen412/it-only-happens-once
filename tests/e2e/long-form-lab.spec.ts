@@ -157,6 +157,14 @@ test.describe('the long-form lab', () => {
       .toBe(text);
   });
 
+  test('the notes are set apart in the writing outline too, as readers see them', async ({ page }) => {
+    const sheet = await open(page, '?piece=book');
+    const end = sheet.locator('.lf-row-end');
+    await expect(end).toHaveCount(1);
+    await expect(end).toHaveText('Notes');
+    await expect(sheet.locator('[data-lf-tree] .lf-row').last()).toHaveClass(/lf-row-end/);
+  });
+
   test('a jump across the whole book takes no longer than a short one', async ({ page }) => {
     // Michael: "even if I click the button on the outline to move from chapter
     // to chapter, I have to wait a few seconds because it's gradually

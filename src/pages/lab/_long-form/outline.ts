@@ -22,6 +22,7 @@
 //   sections… it's gradually scrolling all the way, and it's not speeding up,
 //   depending on how far away I am."* See `glide`.
 
+import { isEndMatter } from './end-matter';
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
@@ -587,6 +588,10 @@ export function renderOutline(list: HTMLElement, entries: Entry[]): void {
     li.append(b);
     frag.append(li);
   });
+  // The notes: a row of their own, after a rule — the back of the book, not
+  // one more section of it. The writing bench and the reader alike.
+  const last = entries.findLastIndex((e) => e.depth === 0);
+  if (last > 0 && isEndMatter(entries[last].text)) frag.children[last]?.classList.add('lf-row-end');
   list.replaceChildren(frag);
 }
 

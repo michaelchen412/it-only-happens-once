@@ -43,7 +43,8 @@ export class ReadingOutline {
 
   constructor(
     private surface: Surface,
-    reading: HTMLElement,
+    /** The rendered text — `.reading` — this outline is the outline of. */
+    readonly reading: HTMLElement,
     rows: OutlineRow[],
     /** The chapter on screen, or -1 when the whole piece is. */
     private ch: number,
@@ -88,12 +89,9 @@ export class ReadingOutline {
     // in the dialog while the outline is rebuilt for every piece it opens, so
     // the listener is removed in `destroy` or each open would add another.
     const flat = !this.entries.some((e) => e.kids);
-    const end = rows.findIndex((r) => r.end);
     for (const list of lists) {
       renderOutline(list, this.entries);
       list.toggleAttribute('data-flat', flat);
-      // The notes: a row of their own, set apart from the sections (book.ts).
-      if (end >= 0) list.querySelector(`.lf-row[data-i="${end}"]`)?.classList.add('lfr-row-end');
       list.addEventListener('click', this.onClick);
     }
     this.current = this.whereReading();

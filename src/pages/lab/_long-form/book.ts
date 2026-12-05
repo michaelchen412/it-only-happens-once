@@ -11,6 +11,7 @@
 // list, in the same order, because one becomes the other.
 
 import { marked, type Tokens } from 'marked';
+import { isEndMatter } from './end-matter';
 
 /**
  * A heading's text as a reader sees it: inline Markdown rendered, tags dropped.
@@ -41,8 +42,6 @@ export interface OutlineRow {
   ch: number;
   /** What a link to it says after the `#`, unique within the piece. */
   slug: string;
-  /** The piece's notes — the last section, when it is one. See `END_MATTER`. */
-  end?: boolean;
 }
 
 export interface BookPart {
@@ -56,6 +55,8 @@ export interface BookPart {
   /** The writing before the first top-level heading. */
   opening: boolean;
   title: string;
+  /** The piece's notes: the last part, when it is one (`end-matter.ts`). */
+  end: boolean;
 }
 
 export interface Book {
@@ -85,16 +86,6 @@ export function slugify(text: string): string {
   );
 }
 
-/**
- * ⚠ A STAND-IN FOR STEP 5, NOT ITS ANSWER. Michael wants the contents to reach
- * the citations as well as the sections (2026-12-04), and the site renders no
- * citations at all yet — how they are written and shown is step 5's question.
- * Until then, the one shape that already works in plain Markdown counts: a
- * piece whose LAST top-level section is called Notes (or Sources, References…)
- * has notes, and the contents set that row apart as the way to them.
- */
-const END_MATTER = /^(notes|endnotes|sources|references|bibliography|works cited|citations)$/i;
-
 export function bookOf(md: string): Book {
   const tokens = marked.lexer(md ?? '');
   let top = 7;
@@ -108,7 +99,7 @@ export function bookOf(md: string): Book {
     const text = heading ? headingText(heading.text) : '';
     if ((heading && heading.depth === top) || !parts.length) {
       const opening = !(heading && heading.depth === top);
-      parts.push({ md: '', body: '', opening, title: opening ? 'Opening' : text });
+      parts.push({ md: '', body: '', opening, title: opening ? 'Opening' : text, end: false });
       parts[parts.length - 1].md += t.raw;
       if (opening) parts[parts.length - 1].body += t.raw;
     } else {
@@ -122,8 +113,8 @@ export function bookOf(md: string): Book {
       outline.push({ level: heading.depth, text, ch: parts.length - 1, slug: n ? `${base}-${n + 1}` : base });
     }
   }
-  if (!parts.length) parts.push({ md: '', body: '', opening: true, title: 'Opening' });
-  const last = outline.findLast((r) => r.level === top);
-  if (last && END_MATTER.test(last.text)) last.end = true;
+  if (!parts.length) parts.push({ md: '', body: '', opening: true, title: 'Opening', end: false });
+  const last = parts.at(-1)!;
+  if (!last.opening && parts.length > 1 && isEndMatter(last.title)) last.end = true;
   return { parts, outline, top, hasChapters: outline.filter((r) => r.level === top).length >= 2 };
 }

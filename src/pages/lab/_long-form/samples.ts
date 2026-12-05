@@ -224,7 +224,7 @@ export function bookPiece(): LabPiece {
   });
   /*
     Notes at the back, as a book has them — so the contents' way to the
-    citations (`END_MATTER` in book.ts) has something to reach before step 5
+    citations (`end-matter.ts`) has something to reach before step 5
     decides what citations really are. Placeholder sources, plainly so.
   */
   out.push('## Notes');

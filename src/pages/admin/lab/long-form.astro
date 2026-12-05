@@ -167,6 +167,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
           <input type="hidden" name="title" />
           <input type="hidden" name="body" />
           <input type="hidden" name="book" />
+          <input type="hidden" name="at" />
         </form>
         <button type="button" class="lf-btn" data-lf-copy>Copy as Markdown</button>
         <button type="button" class="lf-btn" data-lf-close title="Close the sheet to read what this lab is for"
@@ -549,66 +550,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     flex-shrink: 0;
     padding: 1.25rem 1rem 0.5rem 1.25rem;
   }
-  .lf-find-field {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0 0.3rem 0 0.55rem;
-    border: 1px solid var(--color-base-300);
-    border-radius: var(--radius-field);
-    cursor: text;
-  }
-  .lf-find-field:focus-within {
-    border-color: color-mix(in oklab, var(--color-primary) 70%, transparent);
-  }
-  .lf-find-mag {
-    flex-shrink: 0;
-    font-size: 0.9rem;
-    color: var(--text-whisper);
-  }
-  .lf-find {
-    flex: 1;
-    min-width: 0;
-    padding: 0.38rem 0;
-    border: 0;
-    background: transparent;
-    font-size: 0.8rem;
-    color: var(--color-base-content);
-  }
-  .lf-find:focus {
-    outline: none;
-  }
-  .lf-find::placeholder {
-    color: var(--text-whisper);
-  }
-  .lf-find-kbd {
-    flex-shrink: 0;
-    padding: 0 0.3rem;
-    border: 1px solid var(--color-base-300);
-    border-radius: 0.25rem;
-    font-family: var(--font-sans);
-    font-size: 0.65rem;
-    line-height: 1.4;
-    color: var(--text-whisper);
-  }
-  .lf-find-x {
-    flex-shrink: 0;
-    display: grid;
-    place-items: center;
-    width: 1.4rem;
-    height: 1.4rem;
-    border-radius: var(--radius-field);
-    font-size: 0.85rem;
-    color: var(--text-faint);
-  }
-  .lf-find-x:hover {
-    color: var(--color-base-content);
-    background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
-  }
-  .lf-find:not(:placeholder-shown) ~ .lf-find-kbd,
-  .lf-find:placeholder-shown ~ .lf-find-x {
-    display: none;
-  }
   .lf-view {
     display: inline-flex;
     gap: 1px;
@@ -725,99 +666,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     font-size: 0.72rem;
     font-variant-numeric: tabular-nums;
   }
-  .lf-hits[hidden] {
-    display: none;
-  }
-  .lf-hits-more {
-    padding: 0.9rem 0.5rem 0.2rem;
-    font-size: 0.7rem;
-    color: var(--text-whisper);
-  }
-  .lf-hits ol {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  /* Chapter, section, sentences: three levels that look like three levels. */
-  .lf-hit-group--chapter:not(:first-child) {
-    margin-top: 0.6rem;
-    border-top: 1px solid var(--color-base-300);
-  }
-  .lf-hit-chapter,
-  .lf-hit-section {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    padding: 0.55rem 0.5rem 0.1rem;
-  }
-  .lf-hit-chapter {
-    padding-top: 0.75rem;
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: var(--color-base-content);
-  }
-  .lf-hit-section {
-    font-size: 0.76rem;
-    font-weight: 500;
-    color: var(--text-muted);
-  }
-  .lf-hit-chapter + .lf-hit-section {
-    padding-top: 0.25rem;
-  }
-  .lf-hit-n {
-    margin-left: auto;
-    font-size: 0.68rem;
-    font-weight: 400;
-    color: var(--text-whisper);
-    font-variant-numeric: tabular-nums;
-  }
-  .lf-hits .lf-hit-group > ol {
-    margin: 0.15rem 0 0.2rem 0.6rem;
-    border-left: 1px solid var(--color-base-300);
-  }
-  .lf-hit {
-    display: block;
-    width: 100%;
-    padding: 0.3rem 0.5rem 0.3rem 0.65rem;
-    text-align: left;
-    font-size: 0.74rem;
-    line-height: 1.45;
-    color: var(--text-faint);
-    border-left: 2px solid transparent;
-    border-radius: 0 var(--radius-field) var(--radius-field) 0;
-  }
-  .lf-hit-text {
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .lf-hit mark {
-    background: color-mix(in oklab, var(--color-warning) 38%, transparent);
-    color: var(--color-base-content);
-    border-radius: 2px;
-  }
-  .lf-hit mark.lf-mark-other {
-    background: color-mix(in oklab, var(--color-warning) 14%, transparent);
-  }
-  .lf-hit:hover {
-    background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
-    color: var(--color-base-content);
-  }
-  .lf-hit[data-active] {
-    border-left-color: var(--color-warning);
-    color: var(--color-base-content);
-    background: color-mix(in oklab, var(--color-warning) 8%, transparent);
-  }
-  /* The same matches, painted on the document itself (`paintMatches`). */
-  ::highlight(lf-match) {
-    background-color: color-mix(in oklab, var(--color-warning) 22%, transparent);
-  }
-  ::highlight(lf-current) {
-    background-color: color-mix(in oklab, var(--color-warning) 55%, transparent);
-    color: var(--color-base-content);
-  }
-
   /* ── Landing ──────────────────────────────────────────────────────────────── */
   .lf #ws-editor .tiptap-doc > * {
     /* 3.5rem, not 1.5: the caret placed at the end of a jump must already
@@ -1598,6 +1446,15 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       ).value;
       (f.elements.namedItem('body') as HTMLInputElement).value = wholeMarkdown();
       (f.elements.namedItem('book') as HTMLInputElement).value = formatAvailable() ? readerFormat() : 'whole';
+      /*
+        WHERE YOU ARE, so reading starts at what you were writing (found in the
+        2026-12-05 review: it always opened at the top — chapter one, from
+        chapter nine). Sent as the heading's place among the piece's headings,
+        which the reading page's outline lists in the same order; the chapter
+        view's "Opening" rows are this bench's own and are not headings.
+      */
+      const real = entries.filter((x) => !x.key.endsWith('|opening'));
+      (f.elements.namedItem('at') as HTMLInputElement).value = String(real.indexOf(entries[whereReading()]));
       f.submit();
     });
     $<HTMLButtonElement>('[data-lf-copy]').addEventListener('click', async (e) => {

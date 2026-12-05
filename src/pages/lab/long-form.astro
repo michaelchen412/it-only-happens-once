@@ -44,8 +44,8 @@
            times; a new visit starts quiet, which is the default asked for.
            THE NOTES: the contents end with the piece's notes, set apart, when
            it has them — *"it should also have that kind of ability to click
-           the citation section."* A stand-in until step 5 (`END_MATTER` in
-           `_long-form/book.ts`).
+           the citation section."* A stand-in until step 5
+           (`_long-form/end-matter.ts`).
     R2 · BOTH SURFACES: the permalink (the page scrolls under the site bar)
            and the reader sheet (`Reader.astro`, the real one, over the page).
     R3 · A BOOK FOR READERS: one long page, or one chapter per page with
@@ -154,7 +154,16 @@ if (typeof postedBody === 'string') {
 
 const b = bookOf(item.bodyMarkdown);
 const mode = param('book') === 'chapters' && b.hasChapters ? 'chapters' : 'whole';
-const ch = mode === 'chapters' ? Math.min(b.parts.length - 1, Math.max(0, Number(param('ch')) || 0)) : -1;
+/*
+  WHERE THE WRITER WAS. "Read it ↗" sends `at`, the heading the writing bench
+  was in — its place among the piece's headings, which are the outline's rows
+  in the same order. It decides the chapter and the section to open on, so
+  reading what you wrote starts at what you were writing, not at the top.
+  Only on that first arrival: the strip's own re-sends do not carry it.
+*/
+const atRow = b.outline[Number(param('at') ?? -1)] as (typeof b.outline)[number] | undefined;
+const ch =
+  mode !== 'chapters' ? -1 : atRow ? atRow.ch : Math.min(b.parts.length - 1, Math.max(0, Number(param('ch')) || 0));
 const surface = pick(['page', 'sheet'] as const, param('surface'), 'page');
 /** In the phone window: the page without the LAB strip, so the phone sees only the page. */
 const inFrame = param('frame') === '1';
@@ -173,6 +182,11 @@ const inFrame = param('frame') === '1';
   becomes the h1, and the work's name sits small above it (`.lfr-of-work`).
   The opening — the words before chapter one — has no heading of its own, so
   it keeps the work's title and needs no subtitle.
+
+  ⚠ AND THE SUBTITLE SAYS HOW FAR IN: "A Book in Twelve Chapters · 3 of 12"
+  (Michael, 2026-12-05: *"a great addition"*). Counted over the CHAPTERS — not
+  the opening, which comes before chapter one, nor the notes, which come after
+  the last — so the numbers agree with the numbers in the headings.
 */
 const chapterItem = (k: number): WritingItem => {
   const part = b.parts[k];
@@ -186,9 +200,24 @@ const chapterItem = (k: number): WritingItem => {
 };
 /** The work's name above a chapter's title, when the title is the chapter's. */
 const ofWork = (k: number) => mode === 'chapters' && !b.parts[k].opening;
+const chapters = b.parts.filter((p) => !p.opening && !p.end);
+/** "3 of 12", for a chapter; nothing for the opening or the notes. */
+const place = (k: number) => {
+  const n = chapters.indexOf(b.parts[k]);
+  return n < 0 ? '' : `${n + 1} of ${chapters.length}`;
+};
+/** What Previous / Next call a page: its chapter, or — for the opening — the work. */
+const pageName = (k: number) => (b.parts[k]?.opening ? item.title : b.parts[k]?.title);
 const shown = mode === 'chapters' ? chapterItem(ch) : item;
 const sheetSlug = (k: number) => (k < 0 ? 'lab-piece' : `lab-piece~${k}`);
-const hasOutline = b.outline.length > 0;
+/*
+  ⚠ CONTENTS FROM FIVE HEADINGS UP. Michael, 2026-12-05: *"I think 5 headings
+  up should get it."* Below that a piece is short enough to see whole, and a
+  contents of one or two rows is chrome that says nothing — so a piece with
+  four headings reads exactly as it does today.
+*/
+const MIN_CONTENTS = 5;
+const hasOutline = b.outline.length >= MIN_CONTENTS;
 
 const data = JSON.stringify({
   rows: b.outline,
@@ -199,6 +228,14 @@ const data = JSON.stringify({
   key: chosen.key,
   sheetSlug: sheetSlug(ch),
   posted: typeof postedBody === 'string',
+  parts: b.parts.length,
+  // Arriving from "Read it ↗": the section the writer was in (not a chapter's
+  // own heading — that is the top of its page, where it already opens).
+  arrive: atRow && !(mode === 'chapters' && atRow.level === b.top) ? atRow.slug : '',
+  // Arriving from find on another chapter's page: the term, and which of this
+  // chapter's matches to show.
+  q: param('q') ?? '',
+  qi: Number(param('qi') ?? 0) || 0,
 }).replace(/</g, '\\u003c');
 
 const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
@@ -322,9 +359,39 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                     <Icon name="ph:caret-line-left" />
                   </button>
                 </div>
-                <p class="lfr-work">{item.title}</p>
+                {/* The work, and the way to its beginning (R1). */}
+                <button type="button" class="lfr-work" data-lfr-start title="Go to the beginning">
+                  {item.title}
+                </button>
+                {mode === 'chapters' && (
+                  <div class="lfr-find">
+                    <label class="lf-find-field">
+                      <Icon name="ph:magnifying-glass" class="lf-find-mag" aria-hidden="true" />
+                      <input
+                        type="text"
+                        class="lf-find"
+                        placeholder="Find in this book"
+                        aria-label="Find in this book"
+                        autocomplete="off"
+                        spellcheck="false"
+                        data-lfr-find
+                      />
+                      <button
+                        type="button"
+                        class="lf-find-x"
+                        data-lfr-find-clear
+                        aria-label="Clear the search"
+                        title="Clear"
+                      >
+                        <Icon name="ph:x" />
+                      </button>
+                    </label>
+                    <p class="lfr-find-count" data-lfr-find-count aria-live="polite" />
+                  </div>
+                )}
                 <div class="lfr-rail-body" data-lf-scrollbox>
                   <ol class="lf-list" data-lfr-list />
+                  <div class="lf-hits" data-lfr-hits hidden />
                 </div>
               </div>
             </nav>
@@ -337,7 +404,12 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
               <Icon name="ph:caret-left" class="size-3.5" /> The blog
             </a>
             <div class="prose-measure lfr-article mt-6" data-lfr-page data-lf-flashhost>
-              {ofWork(ch) && <p class="lfr-of-work">{item.title}</p>}
+              {ofWork(ch) && (
+                <p class="lfr-of-work">
+                  {item.title}
+                  {place(ch) && <span class="lfr-of-n">{place(ch)}</span>}
+                </p>
+              )}
               <PostArticle item={shown} />
             </div>
             {mode === 'chapters' && (
@@ -349,7 +421,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                     </span>{' '}
                     Previous
                   </span>
-                  <span class="lfr-turn-title">{b.parts[ch - 1]?.title}</span>
+                  <span class="lfr-turn-title">{pageName(ch - 1)}</span>
                 </button>
                 <button
                   type="button"
@@ -363,7 +435,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                       →
                     </span>
                   </span>
-                  <span class="lfr-turn-title">{b.parts[ch + 1]?.title}</span>
+                  <span class="lfr-turn-title">{pageName(ch + 1)}</span>
                 </button>
               </nav>
             )}
@@ -396,7 +468,12 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         ) : (
           b.parts.map((part, k) => (
             <template data-reader-content={sheetSlug(k)}>
-              {ofWork(k) && <p class="lfr-of-work">{item.title}</p>}
+              {ofWork(k) && (
+                <p class="lfr-of-work">
+                  {item.title}
+                  {place(k) && <span class="lfr-of-n">{place(k)}</span>}
+                </p>
+              )}
               <PostArticle item={chapterItem(k)} />
               <nav class="lfr-turn" aria-label="Chapters">
                 <button type="button" class="lfr-turn-btn" data-read={sheetSlug(k - 1)} hidden={k === 0}>
@@ -406,7 +483,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                     </span>{' '}
                     Previous
                   </span>
-                  <span class="lfr-turn-title">{b.parts[k - 1]?.title}</span>
+                  <span class="lfr-turn-title">{pageName(k - 1)}</span>
                 </button>
                 <button
                   type="button"
@@ -420,7 +497,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                       →
                     </span>
                   </span>
-                  <span class="lfr-turn-title">{b.parts[k + 1]?.title}</span>
+                  <span class="lfr-turn-title">{pageName(k + 1)}</span>
                 </button>
               </nav>
               {/* `part` is only here to name the chapter for a screen reader. */}
@@ -451,9 +528,39 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                       <Icon name="ph:caret-line-left" />
                     </button>
                   </div>
-                  <p class="lfr-work">{item.title}</p>
+                  {/* The work, and the way to its beginning (R1). */}
+                  <button type="button" class="lfr-work" data-lfr-start title="Go to the beginning">
+                    {item.title}
+                  </button>
+                  {mode === 'chapters' && (
+                    <div class="lfr-find">
+                      <label class="lf-find-field">
+                        <Icon name="ph:magnifying-glass" class="lf-find-mag" aria-hidden="true" />
+                        <input
+                          type="text"
+                          class="lf-find"
+                          placeholder="Find in this book"
+                          aria-label="Find in this book"
+                          autocomplete="off"
+                          spellcheck="false"
+                          data-lfr-find
+                        />
+                        <button
+                          type="button"
+                          class="lf-find-x"
+                          data-lfr-find-clear
+                          aria-label="Clear the search"
+                          title="Clear"
+                        >
+                          <Icon name="ph:x" />
+                        </button>
+                      </label>
+                      <p class="lfr-find-count" data-lfr-find-count aria-live="polite" />
+                    </div>
+                  )}
                   <div class="lfr-rail-body" data-lf-scrollbox>
                     <ol class="lf-list" data-lfr-list />
+                    <div class="lf-hits" data-lfr-hits hidden />
                   </div>
                 </div>
               </nav>
@@ -475,9 +582,39 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
                     <Icon name="ph:x" />
                   </button>
                 </div>
-                <p class="lfr-work">{item.title}</p>
+                {/* The work, and the way to its beginning (R1). */}
+                <button type="button" class="lfr-work" data-lfr-start title="Go to the beginning">
+                  {item.title}
+                </button>
+                {mode === 'chapters' && (
+                  <div class="lfr-find">
+                    <label class="lf-find-field">
+                      <Icon name="ph:magnifying-glass" class="lf-find-mag" aria-hidden="true" />
+                      <input
+                        type="text"
+                        class="lf-find"
+                        placeholder="Find in this book"
+                        aria-label="Find in this book"
+                        autocomplete="off"
+                        spellcheck="false"
+                        data-lfr-find
+                      />
+                      <button
+                        type="button"
+                        class="lf-find-x"
+                        data-lfr-find-clear
+                        aria-label="Clear the search"
+                        title="Clear"
+                      >
+                        <Icon name="ph:x" />
+                      </button>
+                    </label>
+                    <p class="lfr-find-count" data-lfr-find-count aria-live="polite" />
+                  </div>
+                )}
                 <div class="lfr-drawer-body" data-lf-scrollbox>
                   <ol class="lf-list" data-lfr-list />
+                  <div class="lf-hits" data-lfr-hits hidden />
                 </div>
               </dialog>
             ))}
@@ -605,14 +742,54 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
      titles, at the size of a row's text, so it heads the list without
      out-shouting the page. */
   .lfr-work {
+    display: block;
+    width: 100%;
     padding: 0.1rem 0.75rem 0.75rem var(--lfr-indent);
     font-family: var(--font-display);
     font-size: 1.05rem;
     line-height: 1.3;
+    text-align: left;
     color: var(--color-base-content);
+  }
+  /* ⚠ AND IT IS THE WAY TO THE BEGINNING. Found in the 2026-12-05 review: read
+     a chapter per page, the manifesto's opening — the words before its first
+     section — is a page the contents could not reach, because it has no
+     heading to be a row. The work's own name is the natural door to its
+     start, on every page of it. */
+  .lfr-work:hover {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+    text-underline-offset: 3px;
+  }
+
+  /* Find, a chapter per page (`_long-form/reader-find.ts`): under the work's
+     name, and while it has results they take the outline's place. */
+  .lfr-find {
+    padding: 0 0.75rem 0.6rem calc(var(--lfr-indent) - 0.6rem);
+  }
+  .lfr-find-count {
+    min-height: 1em;
+    padding: 0.35rem 0 0 0.6rem;
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-whisper);
+  }
+  .lfr-find-count:empty {
+    display: none;
+  }
+  [data-finding] .lf-list {
+    display: none;
+  }
+  .lfr-drawer .lf-find {
+    /* 16px: below it, iOS zooms the page when the field takes focus. */
+    font-size: 1rem;
   }
   /* The work's name above a chapter's own title, a chapter per page. Quiet:
      the read time's register, one step up — a running head, not a heading. */
+  .lfr-of-n::before {
+    content: '·';
+    margin: 0 0.45em;
+  }
   .lfr-of-work {
     margin-bottom: 0.6rem;
     font-family: var(--font-sans);
@@ -656,13 +833,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-  }
-  /* The notes: their own row, after a rule — the back of the book, not one
-     more section of it. */
-  .lf-row.lfr-row-end {
-    margin-top: 0.6rem;
-    padding-top: 0.6rem;
-    border-top: 1px solid var(--color-base-300);
   }
 
   /* ── The rail, on the permalink ────────────────────────────────────────────
@@ -914,6 +1084,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   import { closeWithExit, openDialog } from '../../scripts/dialog-close';
   import { wireSheetDismiss } from '../../scripts/sheet-dismiss';
   import { ReadingOutline, type Surface } from './_long-form/reading';
+  import { ReaderFind, type FindUI } from './_long-form/reader-find';
+  import { glide } from './_long-form/outline';
   import type { OutlineRow } from './_long-form/book';
 
   interface Data {
@@ -925,6 +1097,10 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     key: string;
     sheetSlug: string;
     posted: boolean;
+    parts: number;
+    arrive: string;
+    q: string;
+    qi: number;
   }
 
   /** Room for the rail beside the column; narrower, the contents are a sheet. Matches the CSS. */
@@ -1051,6 +1227,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       rail: HTMLElement,
       drawer: HTMLDialogElement,
       ctl: () => ReadingOutline | null,
+      act: { start: () => void; find: () => ReaderFind | null },
     ) {
       const wide = window.matchMedia(WIDE);
       const marks = new Set<HTMLButtonElement>();
@@ -1077,23 +1254,47 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         [...marks].find((m) => m.isConnected)?.focus({ preventScroll: true });
       });
 
+      rail.querySelector('[data-lfr-start]')?.addEventListener('click', act.start);
+
       wireSheetDismiss(drawer, () => void closeWithExit(drawer));
       /*
-        A row in the phone's sheet: the sheet goes, THEN the jump. ⚠ NOT BOTH
-        AT ONCE. Closing a dialog returns focus to what opened it — the icon
-        under the title — and a jump that had already focused its heading
-        would lose that focus, and could be scrolled back toward the icon. In
-        the CAPTURE phase on the dialog, so the outline's own click handler on
-        the list never hears it; a triangle still only opens a branch.
+        Escape in the find field with a term in it clears the term and leaves
+        the sheet open — the same two halves as the writing bench's field. The
+        field's keydown has already cleared it (`ReaderFind`); this stops the
+        dialog's own `cancel` from also closing. Capture phase at the target,
+        so it runs before `wireSheetDismiss`'s listener.
+      */
+      drawer.addEventListener(
+        'cancel',
+        (e) => {
+          if (!act.find()?.swallowedEscape) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        },
+        { capture: true },
+      );
+      /*
+        A row, a result or the work's name in the phone's sheet: the sheet
+        goes, THEN the move. ⚠ NOT BOTH AT ONCE. Closing a dialog returns focus
+        to what opened it — the icon under the title — and a jump that had
+        already focused its heading would lose that focus, and could be
+        scrolled back toward the icon. In the CAPTURE phase on the dialog, so
+        the lists' own handlers never hear it; a triangle still only opens a
+        branch.
       */
       drawer.addEventListener(
         'click',
         async (e) => {
-          const item = (e.target as Element).closest<HTMLElement>('.lf-item');
-          if (!item) return;
+          const t = e.target as Element;
+          const item = t.closest<HTMLElement>('.lf-item');
+          const hit = t.closest<HTMLElement>('.lf-hit');
+          const start = t.closest('[data-lfr-start]');
+          if (!item && !hit && !start) return;
           e.stopPropagation();
           await closeWithExit(drawer);
-          void ctl()?.go(Number(item.dataset.i));
+          if (item) void ctl()?.go(Number(item.dataset.i));
+          else if (hit) act.find()?.go(Number(hit.dataset.n));
+          else act.start();
         },
         { capture: true },
       );
@@ -1108,7 +1309,23 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         },
         press() {
           if (wide.matches) {
-            setRail(!host.hasAttribute('data-rail-open'));
+            const on = !host.hasAttribute('data-rail-open');
+            setRail(on);
+            /*
+              ⚠ FOCUS GOES INTO THE RAIL, ONTO WHERE YOU ARE. Found in the
+              2026-12-05 review: the rail comes BEFORE the text in the page,
+              so with focus left on the icon, Tab walked on into the article
+              and the rail was reachable only backwards. The phone's sheet
+              already took focus (a dialog does); now the rail does too. From
+              a mouse click this draws no ring — `:focus-visible` follows the
+              last input, and that was a pointer.
+            */
+            if (on) {
+              const row =
+                rail.querySelector<HTMLElement>('.lf-row:not([hidden]) .lf-item[aria-current]') ??
+                rail.querySelector<HTMLElement>('.lf-row:not([hidden]) .lf-item');
+              row?.focus({ preventScroll: true });
+            }
             return;
           }
           openDialog(drawer);
@@ -1138,6 +1355,23 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       b.addEventListener('click', press);
       line.append(dot, b);
       return b;
+    }
+
+    /** The find field, count and results inside a rail or a phone's sheet — a chapter per page only. */
+    function findUIs(...roots: HTMLElement[]): FindUI[] {
+      return roots.flatMap((root) => {
+        const field = root.querySelector<HTMLInputElement>('[data-lfr-find]');
+        if (!field) return [];
+        return [
+          {
+            root,
+            field,
+            clear: root.querySelector<HTMLButtonElement>('[data-lfr-find-clear]')!,
+            count: root.querySelector<HTMLElement>('[data-lfr-find-count]')!,
+            hits: root.querySelector<HTMLElement>('[data-lfr-hits]')!,
+          },
+        ];
+      });
     }
 
     // ── The permalink ────────────────────────────────────────────────────────
@@ -1171,15 +1405,39 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       );
       page.cleanup(() => ctl.destroy());
       anchors(ctl, document.body);
-      const contents = wireContents(lfr, pageRail, pageDrawer, () => ctl);
+      const uis = findUIs(pageRail, pageDrawer);
+      const finder = uis.length
+        ? new ReaderFind(uis, {
+            rows,
+            top: data.top,
+            parts: data.parts,
+            ch: () => data.ch,
+            outline: () => ctl,
+            surface,
+            turn: (k, q, qi) => go({ ch: String(k), q, qi: String(qi) }),
+          })
+        : null;
+      if (finder) page.cleanup(() => finder.destroy());
+      const contents = wireContents(lfr, pageRail, pageDrawer, () => ctl, {
+        // The beginning: the first page of a book read a chapter at a time,
+        // the top of this one otherwise.
+        start: () => (data.mode === 'chapters' && data.ch > 0 ? go({ ch: '0' }) : void glide(surface.scroller, 0)),
+        find: () => finder,
+      });
       const mark = contentsMark(article.querySelector('article'), () => contents.press());
       if (mark) contents.add(mark);
       // Two frames: past the first paint, so a remembered rail is not animated in.
       requestAnimationFrame(() => requestAnimationFrame(() => lfr.setAttribute('data-settled', '')));
 
-      // A section link someone ARRIVED with. Not `#read=…`, which is the sheet's.
+      // Where to open: a section link someone ARRIVED with (not `#read=…`,
+      // which is the sheet's), the section the writer was in ("Read it ↗"),
+      // or a match found from another chapter.
       const h = decodeURIComponent(location.hash.slice(1));
-      if (h && !h.startsWith('read=')) void document.fonts.ready.then(() => ctl.goToSlug(h, true));
+      void document.fonts.ready.then(() => {
+        if (finder && data.q) finder.arrive(data.q, data.qi);
+        else if (h && !h.startsWith('read=')) ctl.goToSlug(h, true);
+        else if (data.arrive) ctl.goToSlug(data.arrive, true);
+      });
     }
     document
       .querySelectorAll<HTMLButtonElement>('.lfr-turn [data-lfr-ch]')
@@ -1200,9 +1458,43 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
 
       let sheetCtl: ReadingOutline | null = null;
       let pending: string | null = null;
-      const contents = wireContents(dialog, rail, sheetDrawer, () => sheetCtl);
+      let pendingFind: { q: string; qi: number } | null = null;
       const readerTop = dialog.querySelector<HTMLElement>('.reader-top')!;
       const scroller = dialog.querySelector<HTMLElement>('.reader-scroll')!;
+      const sheetSurface: Surface = {
+        scroller,
+        events: scroller,
+        viewTop: () => readerTop.getBoundingClientRect().bottom,
+        viewBottom: () => scroller.getBoundingClientRect().bottom,
+      };
+      const sheetCh = () => {
+        const slug = dialog.dataset.readerSlug ?? '';
+        return slug.includes('~') ? Number(slug.split('~')[1]) : -1;
+      };
+      const hopTo = (k: number) => {
+        hop.dataset.read = `lab-piece~${k}`;
+        hop.click();
+      };
+      const uis = findUIs(rail, sheetDrawer);
+      const finder = uis.length
+        ? new ReaderFind(uis, {
+            rows,
+            top: data.top,
+            parts: data.parts,
+            ch: sheetCh,
+            outline: () => sheetCtl,
+            surface: sheetSurface,
+            turn: (k, q, qi) => {
+              pendingFind = { q, qi };
+              hopTo(k);
+            },
+          })
+        : null;
+      if (finder) page.cleanup(() => finder.destroy());
+      const contents = wireContents(dialog, rail, sheetDrawer, () => sheetCtl, {
+        start: () => (sheetCh() > 0 ? hopTo(0) : void glide(scroller, 0)),
+        find: () => finder,
+      });
 
       /*
         The sheet's content is replaced on every open and every hop
@@ -1215,16 +1507,10 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         sheetCtl = null;
         const reading = inner.querySelector<HTMLElement>('.reading');
         if (!reading) return;
-        const slug = dialog.dataset.readerSlug ?? '';
-        const ch = slug.includes('~') ? Number(slug.split('~')[1]) : -1;
+        const ch = sheetCh();
         inner.setAttribute('data-lf-flashhost', '');
         sheetCtl = new ReadingOutline(
-          {
-            scroller,
-            events: scroller,
-            viewTop: () => readerTop.getBoundingClientRect().bottom,
-            viewBottom: () => scroller.getBoundingClientRect().bottom,
-          },
+          sheetSurface,
           reading,
           rows,
           ch,
@@ -1236,8 +1522,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
             // Another chapter: the Reader's own hop, through a trigger inside
             // the sheet — then the section, once that chapter is in.
             pending = isHead(row) ? null : row.slug;
-            hop.dataset.read = `lab-piece~${row.ch}`;
-            hop.click();
+            hopTo(row.ch);
           },
           ch >= 0 ? inner.querySelector<HTMLElement>('article > h1') : null,
         );
@@ -1250,6 +1535,13 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
           const ctl = sheetCtl;
           requestAnimationFrame(() => ctl.goToSlug(s, true));
         }
+        // Find: a match on this new chapter's page, or — after a hop of any
+        // other kind — the same results with this page's marks repainted.
+        if (pendingFind && finder) {
+          const f = pendingFind;
+          pendingFind = null;
+          requestAnimationFrame(() => finder.arrive(f.q, f.qi));
+        } else finder?.refresh();
       };
       const mo = new MutationObserver(rebuild);
       mo.observe(inner, { childList: true });

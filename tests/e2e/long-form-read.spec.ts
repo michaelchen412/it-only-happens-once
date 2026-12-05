@@ -48,8 +48,8 @@ test.describe('the long-form lab · reading', () => {
     const [read] = await Promise.all([context.waitForEvent('page'), sheet.locator('[data-lf-read]').click()]);
     await read.waitForLoadState();
     await expect(read.locator('[data-lfr-page] .reading h2')).toContainText('A heading typed in the lab');
-    await mark(read).click();
-    await expect(read.locator('.lfr-rail--page .lf-item')).toHaveText(['A heading typed in the lab']);
+    // One heading: below the threshold, so no contents at all.
+    await expect(mark(read)).toHaveCount(0);
     // A setting changed on the reading side re-sends the same text.
     await read.locator('select[name="surface"]').selectOption('sheet');
     await expect(read.locator('#site-reader .reading h2')).toContainText('A heading typed in the lab');
@@ -80,9 +80,53 @@ test.describe('the long-form lab · reading', () => {
     expect(lingering).toBe(0);
   });
 
-  test('a piece with no headings is today’s page: no icon, no rail, no sheet', async ({ page }) => {
+  test('contents from five headings up; below that, today’s page', async ({ page }) => {
+    // Michael: "I think 5 headings up should get it."
     await open(page, '?piece=control');
     await expect(page.locator('.lfr-contents, .lfr-rail, .lfr-drawer')).toHaveCount(0);
+    const body = (n: number) => Array.from({ length: n }, (_, i) => `## Section ${i + 1}\n\nWords.`).join('\n\n');
+    for (const [n, has] of [
+      [4, false],
+      [5, true],
+    ] as const) {
+      const html = await (
+        await page.request.post(READ, { form: { piece: 'blank', title: 'T', body: body(n) } })
+      ).text();
+      expect(/<template data-lfr-mark/.test(html), `${n} headings`).toBe(has);
+    }
+  });
+
+  test('“Read it ↗” opens where you were writing', async ({ page, context }) => {
+    await page.goto('/admin/lab/long-form?piece=book');
+    const sheet = page.locator('#wsheet.lf');
+    // A section of chapter 9, by the writing bench's own outline.
+    const ch9 = sheet.locator('.lf-row[style*="--depth: 0"]').nth(8);
+    await ch9.locator('.lf-item').click();
+    const section = sheet.locator('.lf-row[style*="--depth: 1"]:not([hidden])').nth(1);
+    const text = (await section.textContent())!.trim();
+    await section.locator('.lf-item').click();
+    await page.waitForTimeout(500);
+
+    // One page: the reading page opens on that section.
+    let [read] = await Promise.all([context.waitForEvent('page'), sheet.locator('[data-lf-read]').click()]);
+    await read.waitForLoadState();
+    // ⚠ THE FOCUSED heading, not the first with this text: the book reuses
+    // section names in every chapter, and the arrival focuses where it lands.
+    let heading = read.locator('[data-lfr-page] .reading > h3:focus');
+    await expect(heading).toContainText(text);
+    await expect.poll(() => belowChrome(heading)).toBeLessThan(40);
+    await expect.poll(() => belowChrome(heading)).toBeGreaterThan(-5);
+    await read.close();
+
+    // A chapter per page: on chapter 9's page, at that section.
+    await sheet.locator('[data-lf-publish]').click();
+    await sheet.locator('input[name="lf-format"][value="chapters"]').check();
+    [read] = await Promise.all([context.waitForEvent('page'), sheet.locator('[data-lf-read]').click()]);
+    await read.waitForLoadState();
+    await expect(read.locator('[data-lfr-page] article > h1')).toHaveText(/^9\. /);
+    heading = read.locator('[data-lfr-page] .reading > h3:focus');
+    await expect(heading).toContainText(text);
+    await expect.poll(() => belowChrome(heading)).toBeLessThan(40);
   });
 
   test.describe('on a desktop: the rail', () => {
@@ -121,6 +165,16 @@ test.describe('the long-form lab · reading', () => {
       }
     });
 
+    test('opened from the keyboard, focus goes into the rail, onto where you are', async ({ page }) => {
+      await open(page);
+      await mark(page).focus();
+      await page.keyboard.press('Enter');
+      await expect(rail(page)).toBeVisible();
+      await expect(rail(page).locator('.lf-item').first()).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(rail(page).locator('.lf-item').nth(1)).toBeFocused();
+    });
+
     test('a row lands its heading just under the site bar, and focuses it', async ({ page }) => {
       await open(page);
       await mark(page).click();
@@ -137,9 +191,9 @@ test.describe('the long-form lab · reading', () => {
       await open(page, '?piece=book');
       await mark(page).click();
       const end = rail(page).locator('.lf-row').last();
-      await expect(end).toHaveClass(/lfr-row-end/);
+      await expect(end).toHaveClass(/lf-row-end/);
       await expect(end).toHaveText('Notes');
-      await expect(rail(page).locator('.lfr-row-end')).toHaveCount(1);
+      await expect(rail(page).locator('.lf-row-end')).toHaveCount(1);
       await end.locator('.lf-item').click();
       const notes = page.locator('[data-lfr-page] .reading > h2', { hasText: 'Notes' });
       await expect.poll(() => belowChrome(notes)).toBeLessThan(40);
@@ -154,7 +208,9 @@ test.describe('the long-form lab · reading', () => {
       const art = page.locator('[data-lfr-page]');
       const title = art.locator('article > h1');
       await expect(title).toHaveText(/^3\. /);
-      await expect(art.locator('.lfr-of-work')).toHaveText('A Book in Twelve Chapters');
+      // …and says how far in: "3 of 12", counting chapters (not the notes).
+      await expect(art.locator('.lfr-of-work')).toContainText('A Book in Twelve Chapters');
+      await expect(art.locator('.lfr-of-n')).toHaveText('3 of 12');
       await expect(art.locator('.reading > h2')).toHaveCount(0); // not said twice
       await expect(page).toHaveTitle(/^Reading · 3\. .+ · A Book in Twelve Chapters/);
 
@@ -177,6 +233,83 @@ test.describe('the long-form lab · reading', () => {
       await expect(rail(page)).toBeVisible(); // remembered across the turn
       await chapters.nth(9).locator('.lf-item').click();
       await expect(title).toHaveText(/^10\. /);
+    });
+  });
+
+  test.describe('a chapter per page: the edges', () => {
+    test('the notes are not numbered, and the work’s name leads back to the beginning', async ({ page }) => {
+      await open(page, '?piece=book&book=chapters&ch=12');
+      // (The title carries its section link's `#`, as every heading does.)
+      await expect(page.locator('[data-lfr-page] article > h1')).toHaveText(/^Notes/);
+      await expect(page.locator('.lfr-of-n')).toHaveCount(0);
+      await mark(page).click();
+      await rail(page).locator('[data-lfr-start]').click();
+      await expect(page.locator('[data-lfr-page] article > h1')).toHaveText(/^1\. /);
+    });
+
+    test('an opening with no heading of its own is reachable, and Previous names it by the work', async ({ page }) => {
+      // The manifesto: four paragraphs before its first section, so page 1 of 7
+      // is the opening — which no outline row can lead to.
+      await open(page, '?book=chapters&ch=3');
+      await mark(page).click();
+      const name = (await rail(page).locator('.lfr-work').textContent())!.trim();
+      expect(name.length).toBeGreaterThan(0);
+      await rail(page).locator('[data-lfr-start]').click();
+      const title = page.locator('[data-lfr-page] article > h1');
+      await expect(title).toHaveText(name);
+      await expect(page.locator('.lfr-of-work')).toHaveCount(0); // the work's own title needs no subtitle
+      await expect(mark(page)).toBeVisible(); // the page's script has wired the buttons
+      await page.locator('[data-lfr-page] ~ .lfr-turn .lfr-turn-next').click();
+      await expect(page.locator('[data-lfr-page] article > h1')).toHaveText(/^Your life/);
+      await expect(page.locator('[data-lfr-page] ~ .lfr-turn .lfr-turn-btn').first()).toContainText(name);
+    });
+
+    test('find searches the whole book, and a result in another chapter turns the page to it', async ({ page }) => {
+      // Michael, of the writing bench's find in the reader: "yeah lets try it."
+      await open(page, '?piece=book&book=chapters&ch=2');
+      await mark(page).click();
+      const field = rail(page).locator('[data-lfr-find]');
+      await field.fill('the boring one');
+      const count = rail(page).locator('[data-lfr-find-count]');
+      await expect(count).toHaveText(/^\d+ matches in \d+ sections$/);
+      await expect(rail(page).locator('.lf-list')).toBeHidden();
+      // The groups are chapters — more than this one.
+      expect(await rail(page).locator('.lf-hit-chapter').count()).toBeGreaterThan(3);
+
+      // Enter: the first match from where you are, on this page — marked on the text.
+      await field.press('Enter');
+      await expect(count).toHaveText(/^\d+ of \d+$/);
+      const painted = () => page.evaluate(() => CSS.highlights.get('lf-current')?.size ?? 0);
+      await expect.poll(painted).toBe(1);
+      await expect(page.locator('[data-lfr-page] article > h1')).toHaveText(/^3\. /);
+
+      // A result in chapter 1: the page turns, the match is marked and in view.
+      await rail(page).locator('.lf-hit').first().click();
+      await expect(page.locator('[data-lfr-page] article > h1')).toHaveText(/^1\. /);
+      await expect(rail(page).locator('[data-lfr-find]')).toHaveValue('the boring one');
+      await expect.poll(painted).toBe(1);
+      const inView = () =>
+        page.evaluate(() => {
+          const r = [...CSS.highlights.get('lf-current')!][0] as Range;
+          const b = r.getBoundingClientRect();
+          return b.top > 0 && b.bottom < innerHeight;
+        });
+      await expect.poll(inView).toBe(true);
+      await expect(rail(page).locator('.lf-hit').first()).toHaveAttribute('data-active', '');
+
+      // Escape clears the term, and the outline comes back.
+      await rail(page).locator('[data-lfr-find]').press('Escape');
+      await expect(rail(page).locator('[data-lfr-find]')).toHaveValue('');
+      await expect(rail(page).locator('.lf-list')).toBeVisible();
+      await expect.poll(() => page.evaluate(() => CSS.highlights.get('lf-match')?.size ?? 0)).toBe(0);
+    });
+
+    test('find is only offered a chapter per page — on one page, the browser’s own find sees it all', async ({
+      page,
+    }) => {
+      await open(page, '?piece=book');
+      await mark(page).click();
+      await expect(rail(page).locator('[data-lfr-find]')).toHaveCount(0);
     });
   });
 
@@ -232,7 +365,8 @@ test.describe('the long-form lab · reading', () => {
       await open(page, '?piece=book&book=chapters&surface=sheet');
       const sheet = page.locator('#site-reader');
       await expect(sheet.locator('article > h1')).toHaveText(/^1\. /);
-      await expect(sheet.locator('.lfr-of-work')).toHaveText('A Book in Twelve Chapters');
+      await expect(sheet.locator('.lfr-of-work')).toContainText('A Book in Twelve Chapters');
+      await expect(sheet.locator('.lfr-of-n')).toHaveText('1 of 12');
       await sheet.locator('.lfr-turn-next').click();
       await expect(sheet.locator('article > h1')).toHaveText(/^2\. /);
       await expect(sheet).toHaveAttribute('open', '');
@@ -263,6 +397,27 @@ test.describe('the long-form lab · reading', () => {
       const heading = page.locator('[data-lfr-page] .reading > :is(h2,h3,h4)', { hasText: text }).first();
       await expect(heading).toBeFocused();
       await expect.poll(() => belowChrome(heading)).toBeLessThan(40);
+    });
+
+    test('find in the phone’s sheet: Escape clears the term and keeps the sheet; a result closes it and turns the page', async ({
+      page,
+    }) => {
+      await open(page, '?frame=1&piece=book&book=chapters&ch=2');
+      await mark(page).click();
+      const d = drawer(page);
+      await expect(d).toHaveAttribute('open', '');
+      const field = d.locator('[data-lfr-find]');
+      await field.fill('the boring one');
+      await expect(d.locator('.lf-hit').first()).toBeVisible();
+      await field.press('Escape');
+      await expect(field).toHaveValue('');
+      await expect(d).toHaveAttribute('open', '');
+
+      await field.fill('the boring one');
+      await d.locator('.lf-hit').first().click();
+      await expect(page.locator('[data-lfr-page] article > h1')).toHaveText(/^1\. /);
+      await expect(drawer(page)).not.toHaveAttribute('open', '');
+      await expect.poll(() => page.evaluate(() => CSS.highlights.get('lf-current')?.size ?? 0)).toBe(1);
     });
 
     test('over the reader sheet, Escape closes the contents and leaves the reading open', async ({ page }) => {
