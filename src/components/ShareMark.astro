@@ -143,7 +143,8 @@ const { url, label, onRule = false, class: className = '' } = Astro.props;
     color: color-mix(in oklab, var(--color-base-content) 80%, transparent);
     font-family: var(--font-sans, ui-sans-serif);
     font-size: 0.875rem;
-    box-shadow: 0 10px 30px -12px color-mix(in oklab, var(--color-base-content) 45%, transparent);
+    /* `--shadow-color`, not the text colour — which glows in dusk (see Reveal). */
+    box-shadow: 0 10px 30px -12px color-mix(in oklab, var(--shadow-color) 55%, transparent);
     opacity: 0;
     transition: opacity 200ms ease;
   }

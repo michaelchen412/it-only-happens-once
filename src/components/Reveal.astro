@@ -148,7 +148,12 @@ const hasContent = Astro.slots.has('content');
     border: 1px solid var(--color-base-300);
     border-radius: var(--radius-box);
     background: var(--color-base-100);
-    box-shadow: 0 12px 32px -12px color-mix(in oklab, var(--color-base-content) 35%, transparent);
+    /* ⚠ `--shadow-color`, NEVER THE TEXT COLOUR. This was mixed from
+       `--color-base-content`, which in dusk (the default theme) is the LIGHT
+       ink — so the "shadow" was a pale halo round the box. Michael,
+       2026-12-06: *"slightly artificial/gaudy"*. A shadow is the absence of
+       light, in either theme; app.css keeps one token for it. */
+    box-shadow: 0 12px 32px -12px color-mix(in oklab, var(--shadow-color) 55%, transparent);
     color: var(--text-muted);
     font-family: var(--font-serif);
     font-size: 0.9rem;
@@ -209,7 +214,7 @@ const hasContent = Astro.slots.has('content');
       border-bottom: 0;
       border-radius: var(--radius-box) var(--radius-box) 0 0;
       padding: 1.1rem 1.25rem 1.6rem;
-      box-shadow: 0 -18px 40px -16px color-mix(in oklab, var(--color-base-content) 45%, transparent);
+      box-shadow: 0 -18px 40px -16px color-mix(in oklab, var(--shadow-color) 55%, transparent);
     }
     /* The sheet DOES earn a scrim where the tooltip does not: it covers enough
        that "tap outside to close" needs somewhere visible to tap. */
