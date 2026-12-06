@@ -94,7 +94,17 @@ import PostArticle from '../../components/PostArticle.astro';
 import Reader from '../../components/Reader.astro';
 import { getWritingBySlug, type WritingItem } from '../../lib/blog';
 import { readingMinutes } from '../../lib/markdown';
-import { BLANK, bookPiece, controlPiece, defaultPiece, listPieces, type LabPiece } from './_long-form/samples';
+import {
+  BLANK,
+  bookPiece,
+  controlPiece,
+  defaultPiece,
+  listPieces,
+  notesPiece,
+  type LabPiece,
+} from './_long-form/samples';
+import { apparatus, listWorks, type CiteStyle } from './_long-form/apparatus';
+import Reveal from '../../components/Reveal.astro';
 import { bookOf } from '../../lib/book';
 import '../../styles/outline.css';
 import '../../styles/contents.css';
@@ -115,11 +125,14 @@ const pick = <T extends string>(list: readonly T[], v: string | null, d: T): T =
   list.includes(v as T) ? (v as T) : d;
 
 const pieces = await listPieces(Astro.locals.supabase);
+const works = await listWorks(Astro.locals.supabase);
 const structured = defaultPiece(pieces);
 const control = controlPiece(pieces);
-const book = bookPiece();
+const book = bookPiece(works);
+const notesSample = notesPiece(works);
 const want = param('piece');
 const chosen: LabPiece =
+  (want === 'notes' && notesSample) ||
   (want === 'book' && book) ||
   (want === 'blank' && BLANK) ||
   (want === 'control' && control) ||
@@ -159,6 +172,36 @@ if (typeof postedBody === 'string') {
   };
 }
 
+/*
+  STEP 5 · NOTES AND CITATIONS. The body's `^[…]` and `[@key]` become marks
+  and an end matter section here, before anything else reads it — so the
+  chapters, the contents and the sheet all see the piece as a reader would
+  (`_long-form/apparatus.ts`). Three questions, three settings:
+    · notes — how a mark opens: a popover, the margin, or the list at the end;
+    · cite  — numbered (a citation is a note) or author–date (it stays in the line);
+    · foot  — Notes and Sources written out at the foot, or folded behind one
+              line (ADR 0023 rejected "long, extended sections at the bottom").
+*/
+const noteStyle = pick(['popover', 'margin', 'end'] as const, param('notes'), 'popover');
+const citeStyle = pick(['numbered', 'author-date'] as const satisfies readonly CiteStyle[], param('cite'), 'numbered');
+const noteFoot = pick(['open', 'folded'] as const, param('foot'), 'open');
+const rawBook = bookOf(item.bodyMarkdown);
+const app = apparatus(item.bodyMarkdown, works, citeStyle, rawBook.outline.length ? rawBook.top : 2);
+const hasApparatus = app.notes.length + app.cites.length > 0;
+/*
+  ⚠ A GENERATED SAMPLE HAS NO SUBJECTS OR RELATED ROW, and "before or after
+  the apparatus" cannot be judged against nothing — so a sample BORROWS the
+  control essay's, and the strip says so.
+*/
+const lender =
+  !chosen.slug && hasApparatus && control?.slug
+    ? await getWritingBySlug(Astro.locals.supabase, control.slug, { includeUnpublished: true })
+    : null;
+item = {
+  ...item,
+  bodyMarkdown: app.body,
+  ...(lender && !item.neighbourhood ? { subjects: lender.subjects, neighbourhood: lender.neighbourhood } : {}),
+};
 const b = bookOf(item.bodyMarkdown);
 const mode = param('book') === 'chapters' && b.hasChapters ? 'chapters' : 'whole';
 /*
@@ -243,6 +286,9 @@ const data = JSON.stringify({
   // chapter's matches to show.
   q: param('q') ?? '',
   qi: Number(param('qi') ?? 0) || 0,
+  notes: hasApparatus
+    ? { style: noteStyle, foot: noteFoot, notes: app.notes, cites: app.cites, citeSources: app.citeSources }
+    : null,
 }).replace(/</g, '\\u003c');
 
 const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
@@ -280,6 +326,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
             </option>
           )
         }
+        <option value="notes" selected={chosen === notesSample}>Notes and citations: a generated sample</option>
         <option value="book" selected={chosen === book}>Book: ~60k words of generated filler</option>
         <optgroup label="Any piece">
           {
@@ -317,6 +364,61 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         <option value="sheet" selected={surface === 'sheet'}>Reader sheet</option>
       </select>
     </label>
+    {
+      hasApparatus && (
+        <>
+          <label class="lfr-field" title="How a note opens from its mark">
+            <span>Notes</span>
+            <select name="notes">
+              <option value="popover" selected={noteStyle === 'popover'}>
+                Open where they are
+              </option>
+              <option value="margin" selected={noteStyle === 'margin'}>
+                In the margin
+              </option>
+              <option value="end" selected={noteStyle === 'end'}>
+                At the end only
+              </option>
+            </select>
+          </label>
+          <label class="lfr-field" title="A citation as a numbered note, or as (Author year) in the line">
+            <span>Citations</span>
+            <select name="cite">
+              <option value="numbered" selected={citeStyle === 'numbered'}>
+                Numbered
+              </option>
+              <option value="author-date" selected={citeStyle === 'author-date'}>
+                Author–date
+              </option>
+            </select>
+          </label>
+          <label
+            class="lfr-field"
+            title="Notes and Sources come before the subjects and share row either way — written out, or folded behind one line"
+          >
+            <span>At the foot</span>
+            <select name="foot">
+              <option value="open" selected={noteFoot === 'open'}>
+                Written out
+              </option>
+              <option value="folded" selected={noteFoot === 'folded'}>
+                Folded away
+              </option>
+            </select>
+          </label>
+        </>
+      )
+    }
+    <span class="lfr-note">
+      <Reveal label="How to write a note or a citation">
+        Syntax
+        <span slot="content">
+          An aside: <code>^[the note’s words]</code>. A citation of a Library work, by its slug:{' '}
+          <code>[@work-slug]</code> or <code>[@work-slug, p. 41]</code>. In the writing bench, the two buttons after the
+          toolbar — or type <code>^[</code> or <code>[@</code>.
+        </span>
+      </Reveal>
+    </span>
     <button type="button" class="lfr-btn" data-lfr-phone title="This page, with these settings, in a phone-sized window"
       >Open at phone width ↗</button
     >
@@ -333,6 +435,14 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         </>
       )
     }
+    {
+      lender && (
+        <span class="lfr-note" title="A generated sample has none of its own">
+          Subjects and related borrowed from “{control?.title}”
+        </span>
+      )
+    }
+    {app.missing.length > 0 && <span class="lfr-note lfr-warn">No work keyed {app.missing.join(', ')}</span>}
     <span class="lfr-note">
       {
         typeof postedBody === 'string'
@@ -691,6 +801,153 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   }
   /* The running head over a chapter's title, the turn at its foot and find
      are the shipped page's (styles/contents.css). */
+
+  /* ── Step 5 · notes and citations (_long-form/notes-reading.ts) ────────── */
+  .lfr-warn {
+    color: var(--color-warning);
+  }
+  /* A note's mark: a raised numeral in the text's own colour, which is the
+     Reveal register (the words — here the number — are the control). Sans and
+     lining, so "12" reads as a number and not as two letters of the line. */
+  .reading .lfn .rv__trigger,
+  .reading a.lfn-jump,
+  .reading sup:has(> a[href^='#lfn-']) {
+    font-family: var(--font-sans);
+    font-size: 0.68em;
+    font-variant-numeric: lining-nums tabular-nums;
+    line-height: 0;
+    vertical-align: super;
+    padding-inline: 0.12em;
+  }
+  /* ⚠ BUT THE BUTTON KEEPS A LINE BOX. `line-height: 0` is what stops a raised
+     numeral from prising its line open — and on an inline-block button it is
+     also a 0px-tall hit box, which nothing can press (measured: 11×0). At 1 the
+     numeral is 0.68em tall, raised; the line it sits in does not grow. */
+  .reading .lfn .rv__trigger {
+    line-height: 1;
+    padding-inline: 0.05em 0.12em;
+    position: relative;
+  }
+  /* A numeral 8px wide is too small a target, and padding big enough to fix
+     that shows as a gap after the word ("asked. ¹"). The target grows
+     invisibly instead, around the numeral, moving nothing. */
+  .reading .lfn .rv__trigger::before {
+    content: '';
+    position: absolute;
+    inset: -0.5em -0.45em;
+  }
+  .reading .lfc {
+    white-space: nowrap;
+  }
+  .reading .lfc .rv__pop {
+    white-space: normal;
+  }
+  .reading a.lfn-jump {
+    text-decoration: none;
+    color: var(--color-primary);
+  }
+  .lfn-pop {
+    font-size: 0.95rem;
+    line-height: 1.6;
+  }
+  .lfn-pop-n,
+  .lfn-side-n {
+    font-family: var(--font-sans);
+    font-size: 0.8em;
+    font-variant-numeric: lining-nums;
+    color: var(--color-primary);
+    margin-inline-end: 0.3em;
+  }
+  /* A note in the list at the back is a target, under the site bar or the
+     sheet's top bar. */
+  .reading li[id^='lfn-'],
+  .reading li[id^='lfs-'],
+  .reading [id^='lfn-ref-'],
+  .reading [id^='lfc-ref-'] {
+    scroll-margin-top: 6rem;
+  }
+  .reading li[id^='lfn-']:target,
+  .reading li[id^='lfs-']:target {
+    background: color-mix(in oklab, var(--color-primary) 10%, transparent);
+    border-radius: 4px;
+  }
+  .lfn-back {
+    font-family: var(--font-sans);
+    font-size: 0.85em;
+    text-decoration: none !important;
+  }
+  /* Notes and Sources set smaller than the text: they are the text's own, but
+     not its voice. */
+  .reading :is(h1, h2, h3, h4, h5, h6) ~ :is(ol, ul):has(> li[id^='lfn-'], > li[id^='lfs-']) {
+    font-size: 0.92em;
+  }
+
+  /* MARGIN: beside the column, on the right. The host is the article's column
+     (position: relative), and each note is placed by script at its mark's line. */
+  [data-lfr-page],
+  #site-reader .reader-inner article {
+    position: relative;
+  }
+  .lfn-margin-on .lfn-margin {
+    position: absolute;
+    inset: 0 auto auto 100%;
+    width: 15rem;
+    margin-inline-start: 2.5rem;
+  }
+  .lfn-margin:not(.lfn-margin-on > *) {
+    display: none;
+  }
+  .lfn-side {
+    position: absolute;
+    left: 0;
+    width: 15rem;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
+    transition:
+      color 160ms ease,
+      background-color 160ms ease;
+    border-radius: 4px;
+  }
+  .lfn-side.lfn-lit,
+  .lfn-side.lfn-flash {
+    color: var(--color-base-content);
+  }
+  .lfn-side.lfn-flash {
+    animation: lfn-flash 900ms ease-out;
+  }
+  @keyframes lfn-flash {
+    from {
+      background: color-mix(in oklab, var(--color-primary) 16%, transparent);
+    }
+    to {
+      background: transparent;
+    }
+  }
+  .lfn-side a {
+    text-decoration: underline;
+    text-decoration-color: var(--color-primary);
+  }
+  /* FOLDED: the end matter's heading and a line saying what is behind it. */
+  .reading.lfn-folded:not(.lfn-open) > .lfn-end-head ~ :not(.lfn-fold-btn) {
+    display: none;
+  }
+  .lfn-fold-btn {
+    font-family: var(--font-sans);
+    font-size: 0.85rem;
+    color: var(--color-primary);
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+  .lfn-fold-btn:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .reading.lfn-open .lfn-fold-btn {
+    display: none;
+  }
 </style>
 
 <script>
@@ -701,6 +958,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   import { ReaderFind, type FindUI } from '../../scripts/reader-find';
   import { glide } from '../../scripts/outline-tree';
   import type { OutlineRow } from '../../lib/book';
+  import { initReveal } from '../../scripts/reveal';
+  import { enhanceNotes, mountMargin, wireFolds, type NotesData } from './_long-form/notes-reading';
 
   interface Data {
     rows: OutlineRow[];
@@ -715,6 +974,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     arrive: string;
     q: string;
     qi: number;
+    notes: NotesData | null;
   }
 
   /** Room for the rail beside the column; narrower, the contents are a sheet. Matches the CSS. */
@@ -726,6 +986,41 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     if (!dataEl || !form) return;
     const data = JSON.parse(dataEl.textContent || '{}') as Data;
     const rows = data.rows;
+
+    // ── Step 5 · notes and citations (`_long-form/notes-reading.ts`). First,
+    // before the outline: the page's article, and every template the sheet
+    // will clone, so its copies arrive with their marks already made.
+    if (data.notes) {
+      const notes = data.notes;
+      initReveal();
+      const host = document.querySelector<HTMLElement>('[data-lfr-page]');
+      if (host) enhanceNotes(host, notes);
+      document
+        .querySelectorAll<HTMLTemplateElement>('template[data-reader-content]')
+        .forEach((t) => enhanceNotes(t.content, notes));
+      page.cleanup(wireFolds());
+      if (notes.style === 'margin') {
+        if (host) page.cleanup(mountMargin(host, notes));
+        // The sheet swaps its article on every open and turn: lay its margin
+        // out again each time, on the article (so the layer it adds is not a
+        // change to `.reader-inner` itself, which would loop).
+        const inner = document.querySelector<HTMLElement>('#site-reader .reader-inner');
+        if (inner) {
+          let off: (() => void) | null = null;
+          const remount = () => {
+            off?.();
+            const art = inner.querySelector<HTMLElement>('article');
+            off = art ? mountMargin(art, notes) : null;
+          };
+          const mo = new MutationObserver(remount);
+          mo.observe(inner, { childList: true });
+          page.cleanup(() => {
+            mo.disconnect();
+            off?.();
+          });
+        }
+      }
+    }
 
     // ── Settings: every change re-sends the page, with the text if it came by POST.
     function field(name: string): HTMLInputElement {

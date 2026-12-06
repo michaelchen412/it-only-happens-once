@@ -22,6 +22,17 @@ async function open(page: Page, query = '') {
   return sheet;
 }
 
+/**
+ * Put the caret in `block` by clicking its first character.
+ *
+ * ⚠ NOT ITS MIDDLE, since step 5: the book's paragraphs carry note chips, and
+ * a chip pressed opens its note — so a click at a block's centre opened the
+ * note editor about one run in five (depending on where the fonts had laid
+ * the lines out) and the keys after it went into the note. A chip is never a
+ * block's first character.
+ */
+const intoText = (block: Locator) => block.click({ position: { x: 4, y: 6 } });
+
 /** How far below the scroller's top edge `el` sits, in px. */
 async function offsetInScroller(sheet: Locator, el: Locator) {
   const [h, s] = await Promise.all([el.boundingBox(), sheet.locator('#ws-scroll').boundingBox()]);
@@ -36,7 +47,7 @@ test.describe('the long-form lab', () => {
     });
     const sheet = await open(page, '?piece=book');
 
-    await sheet.locator('#ws-editor .tiptap-doc').click();
+    await intoText(sheet.locator('#ws-editor .tiptap-doc'));
     await page.keyboard.press('End');
     await page.keyboard.type(' A lab edit.');
     await sheet.locator('[data-lf-all]').click();
@@ -70,10 +81,11 @@ test.describe('the long-form lab', () => {
   test('the book opens collapsed to its chapters, with the one you are in opened for you', async ({ page }) => {
     const sheet = await open(page, '?piece=book');
     const visible = sheet.locator('.lf-row:not([hidden])');
-    // The 12 chapters and the notes (13 rows), and at most the sections of the one at the top of the
+    // The 12 chapters (12 rows — the book's notes are in its lines since step 5,
+    // and its Notes section is made for the reader), and at most the sections of the one at the top of the
     // page — never a chapter you are not in (the first build opened chapter
     // 12 on load; see the re-measure after `openDialog`).
-    await expect(sheet.locator('.lf-row[style*="--depth: 0"]:not([hidden])')).toHaveCount(13);
+    await expect(sheet.locator('.lf-row[style*="--depth: 0"]:not([hidden])')).toHaveCount(12);
     const first = await visible.count();
     expect(first).toBeLessThan(20);
     for (const n of [4, 11]) {
@@ -96,7 +108,7 @@ test.describe('the long-form lab', () => {
     await expect(sheet.locator('.lf-row[style*="--depth: 2"]:not([hidden])').first()).toBeVisible();
     await expect(sheet.locator('[data-lf-all]')).toHaveText('Collapse all');
     await sheet.locator('[data-lf-all]').click();
-    await expect(visible).toHaveCount(13);
+    await expect(visible).toHaveCount(12);
   });
 
   test('clicking a chapter folds the one you were in and opens one level of the new one', async ({ page }) => {
@@ -157,8 +169,17 @@ test.describe('the long-form lab', () => {
       .toBe(text);
   });
 
-  test('the notes are set apart in the writing outline too, as readers see them', async ({ page }) => {
-    const sheet = await open(page, '?piece=book');
+  test('a Notes section written by hand is set apart in the writing outline too, as readers see it', async ({
+    page,
+  }) => {
+    // The book's notes are in its lines now (step 5), and its Notes section is
+    // made for the reader; a piece written the old way still has one of its own.
+    const sheet = await open(page, '?piece=blank');
+    await sheet.locator('#ws-editor .tiptap-doc').click();
+    for (const line of ['## One', 'Text.', '## Two', 'More.', '## Notes', 'A note.']) {
+      await page.keyboard.type(line);
+      await page.keyboard.press('Enter');
+    }
     const end = sheet.locator('.lf-row-end');
     await expect(end).toHaveCount(1);
     await expect(end).toHaveText('Notes');
@@ -201,7 +222,7 @@ test.describe('the long-form lab', () => {
 
   test('find lists every match with its sentence; Enter walks them, a click selects one', async ({ page }) => {
     const sheet = await open(page, '?piece=book');
-    await sheet.locator('#ws-editor .tiptap-doc').click();
+    await intoText(sheet.locator('#ws-editor .tiptap-doc'));
     await page.keyboard.press(`${mod}+KeyF`);
     const find = sheet.locator('[data-lf-find]');
     await expect(find).toBeFocused();
@@ -295,7 +316,7 @@ test.describe('the long-form lab', () => {
       await sheet.locator('[data-view="whole"]').click();
       sheet = await open(page, '?piece=book');
       await page.waitForTimeout(300);
-      await expect(h2(sheet)).toHaveCount(13);
+      await expect(h2(sheet)).toHaveCount(12);
     });
 
     test('holds one chapter; the outline still lists the book; the foot turns the page', async ({ page }) => {
@@ -303,7 +324,7 @@ test.describe('the long-form lab', () => {
       await sheet.locator('[data-view="chapter"]').click();
       await expect(h2(sheet)).toHaveCount(1);
       await expect(h2(sheet)).toHaveText(/^1\. /);
-      await expect(sheet.locator('.lf-row[style*="--depth: 0"]')).toHaveCount(13);
+      await expect(sheet.locator('.lf-row[style*="--depth: 0"]')).toHaveCount(12);
       await expect(sheet.locator('[data-lf-words]')).toContainText('in this chapter');
 
       const ch5 = sheet.locator('.lf-row[style*="--depth: 0"]').nth(4).locator('.lf-item');
@@ -323,12 +344,12 @@ test.describe('the long-form lab', () => {
     test('each chapter keeps its own edits and its own undo', async ({ page }) => {
       const sheet = await openInChapters(page);
       const doc = sheet.locator('#ws-editor .tiptap-doc');
-      await doc.locator('p').first().click();
+      await intoText(doc.locator('p').first());
       await page.keyboard.press('End');
       await page.keyboard.type(' MARKER-ONE');
       await sheet.locator('[data-lf-turn-to="next"]').click();
       await expect(h2(sheet)).toHaveText(/^2\. /);
-      await doc.locator('p').first().click();
+      await intoText(doc.locator('p').first());
       await page.keyboard.press('End');
       await page.keyboard.type(' MARKER-TWO');
 
@@ -336,7 +357,7 @@ test.describe('the long-form lab', () => {
       await expect(doc).toContainText('MARKER-ONE');
       await expect(doc).not.toContainText('MARKER-TWO');
       // ⌘Z here reaches chapter 1's typing — never chapter 2's.
-      await doc.locator('p').first().click();
+      await intoText(doc.locator('p').first());
       await page.keyboard.press(`${mod}+KeyZ`);
       await expect(doc).not.toContainText('MARKER-ONE');
       await sheet.locator('[data-lf-turn-to="next"]').click();
@@ -344,7 +365,7 @@ test.describe('the long-form lab', () => {
 
       // And the whole piece is the chapters joined, edits and all.
       await sheet.locator('[data-view="whole"]').click();
-      await expect(h2(sheet)).toHaveCount(13);
+      await expect(h2(sheet)).toHaveCount(12);
       await expect(doc).toContainText('MARKER-TWO');
       await expect(doc).not.toContainText('MARKER-ONE');
     });
@@ -371,7 +392,7 @@ test.describe('the long-form lab', () => {
       await expect(h2(sheet)).toHaveCount(1);
       expect(Math.abs((await offsetInScroller(sheet, h2(sheet))) - before)).toBeLessThan(3);
       await sheet.locator('[data-view="whole"]').click();
-      await expect(h2(sheet)).toHaveCount(13);
+      await expect(h2(sheet)).toHaveCount(12);
       expect(Math.abs((await offsetInScroller(sheet, heading)) - before)).toBeLessThan(3);
     });
 
@@ -389,7 +410,7 @@ test.describe('the long-form lab', () => {
       await expect(doc).toBeFocused();
       await page.keyboard.press('Enter');
       await page.keyboard.type('## Interlude');
-      await expect(sheet.locator('.lf-row[style*="--depth: 0"]')).toHaveCount(14);
+      await expect(sheet.locator('.lf-row[style*="--depth: 0"]')).toHaveCount(13);
       // Turning on re-cuts the book: "next" from chapter 1 is now the
       // interlude's neighbour, and chapter 2 is still chapter 2.
       await sheet.locator('.lf-row[style*="--depth: 0"]').nth(2).locator('.lf-item').click();
@@ -617,7 +638,7 @@ test.describe('the long-form lab', () => {
       expect(await h2s.nth(3).evaluate((el) => getComputedStyle(el).opacity)).toBe('0.5');
 
       // ⌘A selects the section in focus — never text folded out of sight.
-      await next(h2s.nth(2)).click();
+      await intoText(next(h2s.nth(2)));
       await page.keyboard.press(`${mod}+KeyA`);
       const picked = await page.evaluate(() => window.getSelection()!.toString());
       expect(picked.startsWith((await h2s.nth(2).textContent())!.trim())).toBe(true);
@@ -672,6 +693,87 @@ test.describe('the long-form lab', () => {
       await expect(sheet.locator('.lf-row')).toHaveCount(2);
       await expect(sheet.locator('.lf-row').nth(1)).toHaveAttribute('style', /--depth:\s*1/);
       expect(await el.evaluate((n) => getComputedStyle(n).fontStyle)).toBe('italic');
+    });
+  });
+
+  test.describe('notes and citations (step 5)', () => {
+    const doc = (sheet: Locator) => sheet.locator('#ws-editor .tiptap-doc');
+    /** The Markdown "Read it ↗" would send — the bench's text as it stands. */
+    async function markdown(page: Page) {
+      return page.evaluate(() => {
+        const form = document.querySelector<HTMLFormElement>('[data-lf-readform]')!;
+        // `submit()` fires no submit event to cancel; held on this one form, so
+        // the button fills the fields and no reading tab opens.
+        form.submit = () => {};
+        (document.querySelector('[data-lf-read]') as HTMLButtonElement).click();
+        return (form.querySelector('[name="body"]') as HTMLInputElement).value;
+      });
+    }
+
+    test('the syntax opens as chips: a note by its words, a citation by its author', async ({ page }) => {
+      const sheet = await open(page, '?piece=notes');
+      const notes = doc(sheet).locator('.lf-chip--note');
+      await expect(notes.first()).toContainText('The Chicago manual');
+      // Numbered by CSS, so the number is the order on the page.
+      expect(await notes.first().evaluate((el) => getComputedStyle(el, '::before').content)).toBe('counter(lf-note)');
+      await expect(doc(sheet).locator('.lf-chip--cite').first()).toHaveText(/^Orr, p\. 41$/);
+      await expect(doc(sheet).locator('.lf-chip--missing')).toHaveText('@no-such-work-in-the-library?');
+      // …and it goes back out as it came in.
+      const md = await markdown(page);
+      expect(md).toContain('[@no-such-work-in-the-library]');
+      expect(md).toMatch(/\^\[The Chicago manual calls these \*discursive notes\*/);
+    });
+
+    test('a citation is chosen from the Library, and the caret comes back to the text', async ({ page }) => {
+      const writes: string[] = [];
+      page.on('request', (r) => {
+        if (r.url().includes('/_actions/')) writes.push(r.url());
+      });
+      const sheet = await open(page, '?piece=notes');
+      await intoText(doc(sheet).locator('p').first());
+      await page.keyboard.press('End');
+      await page.keyboard.type(' As Seneca put it ');
+      await page.keyboard.type('[@'); // typed, as in Markdown — opens the picker
+      const picker = page.locator('#lf-cite-dialog');
+      await expect(picker).toHaveAttribute('open', '');
+      await page.keyboard.type('stoic');
+      await page.keyboard.press('Enter'); // the work → "where in it"
+      await page.keyboard.type('ch. 9');
+      await page.keyboard.press('Enter'); // → cited
+      await expect(doc(sheet).locator('[data-locator="ch. 9"]')).toHaveText('Seneca, ch. 9');
+      await expect(picker).not.toHaveAttribute('open', '');
+      // ⚠ The regression `closeToEditor` exists for: the next words go into
+      // the text, not into a picker reopened by a space on a focused button.
+      await page.keyboard.type(' and so on.');
+      await expect(doc(sheet).locator('p').first()).toContainText('ch. 9 and so on.');
+      await expect(picker).not.toHaveAttribute('open', '');
+      expect(await markdown(page)).toMatch(/As Seneca put it \[@[\w-]+, ch\. 9\] and so on\./);
+      expect(writes).toEqual([]);
+    });
+
+    test('a note is written in its own small editor; Enter is Done; a chip opens to change it', async ({ page }) => {
+      const sheet = await open(page, '?piece=notes');
+      await intoText(doc(sheet).locator('p').first());
+      await page.keyboard.press('Home');
+      await page.keyboard.type('First^[');
+      const note = page.locator('#lf-note-dialog');
+      await expect(note).toHaveAttribute('open', '');
+      await expect(note.locator('[data-lf-note-h]')).toHaveText('Note 1'); // before every other note
+      await page.keyboard.type('An aside with ');
+      await page.keyboard.press(`${mod}+i`);
+      await page.keyboard.type('weight');
+      await page.keyboard.press(`${mod}+i`);
+      await page.keyboard.press('Enter');
+      await expect(note).not.toHaveAttribute('open', '');
+      const chip = doc(sheet).locator('.lf-chip--note').first();
+      await expect(chip).toHaveAttribute('data-note', 'An aside with *weight*');
+      expect(await markdown(page)).toContain('First^[An aside with *weight*]');
+
+      await chip.click();
+      await expect(note).toHaveAttribute('open', '');
+      await expect(note.locator('[data-lf-note-remove]')).toBeVisible();
+      await note.locator('[data-lf-note-remove]').click();
+      await expect(doc(sheet).locator('.lf-chip--note').first()).not.toHaveAttribute('data-note', /An aside/);
     });
   });
 

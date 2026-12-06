@@ -5,7 +5,7 @@
 // ids) so multiple editors can coexist on a page. The writing composer wraps
 // this with its autosave/publish logic; the About builder wraps it with the
 // page builder. Markdown is the stored value (`editor-markdown.ts`).
-import { Editor } from '@tiptap/core';
+import { Editor, type Extensions } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import Image from '@tiptap/extension-image';
@@ -84,6 +84,17 @@ export interface RichEditorOptions {
    * coincidence, not because the list was.
    */
   proofread?: boolean;
+  /**
+   * Nodes and marks a caller brings that no other editor has — the long-form
+   * lab's notes and citations (plan 47 · step 5). Each carries its own
+   * Markdown (`markdownTokenizer` / `renderMarkdown`), which the shared
+   * Markdown manager picks up like any other extension's.
+   *
+   * ⚠ A BENCH'S EXTENSIONS STAY THE BENCH'S. Something tried here and kept
+   * moves into this file's list for every editor, with the renderer that
+   * reads it; it is not threaded through this option from five callers.
+   */
+  extensions?: Extensions;
 }
 
 export interface ImageSupport {
@@ -188,6 +199,7 @@ export function mountRichEditor(opts: RichEditorOptions): RichEditorHandle {
       // `![alt](src)` round-trips to and what the reading column wants.
       ...(img ? [Image.configure({ inline: false, allowBase64: false })] : []),
       ...(opts.proofread ? [ProofreadMarks] : []),
+      ...(opts.extensions ?? []),
     ],
     content: opts.content || '',
     contentType: 'markdown',
@@ -438,6 +450,8 @@ export interface MiniEditorOptions {
    * was the only layer in the building that could not hold a list.
    */
   lists?: boolean;
+  /** `mountRichEditor`'s option of the same name, for the same one caller (the lab's note editor). */
+  extensions?: Extensions;
 }
 
 /**
@@ -466,6 +480,7 @@ export function mountMiniEditor(opts: MiniEditorOptions): RichEditorHandle {
       }),
       ...editorMarkdown({ breaks: opts.breaks ?? true, lists: !!opts.lists, plain: true }),
       Placeholder.configure({ placeholder: opts.placeholder ?? 'Write…' }),
+      ...(opts.extensions ?? []),
     ],
     content: '',
     contentType: 'markdown',

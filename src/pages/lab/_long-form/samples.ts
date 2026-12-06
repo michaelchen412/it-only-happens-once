@@ -12,6 +12,7 @@
 // or in the client script; that is the structural half of the promise.
 
 import type { createSupabaseServerClient } from '../../../lib/supabase';
+import type { LibraryWork } from './apparatus';
 
 type DB = ReturnType<typeof createSupabaseServerClient>;
 
@@ -203,9 +204,33 @@ function paragraph(r: () => number, lead: boolean): string {
  * it cannot be judged against a document that has none. About a third of
  * paragraphs open with a bold lead — the manifesto's own pattern.
  */
-export function bookPiece(): LabPiece {
+export function bookPiece(works: LibraryWork[] = []): LabPiece {
   const r = rng(47);
   const out: string[] = [];
+  /*
+    STEP 5 · notes as a book has them: about forty through the twelve
+    chapters, in the text (Pandoc's `^[…]` and `[@work]`), which the reading
+    bench turns into marks and a Notes section at the back. Until step 5 this
+    was a Notes list written out at the end, a stand-in for the contents to
+    reach. Citations go to real Library works (books with an author), keyed by
+    slug; with none, every note is an aside. Placeholder words, plainly so.
+  */
+  // ⚠ THEIR OWN SEED: drawing from `r` would shift every chapter after the
+  // first note, and the book's measured size and shape would no longer be the
+  // book the numbers in plan 47 were taken on.
+  const rn = rng(5);
+  const books = works.filter((w) => w.kind === 'book' && w.author);
+  let n = 0;
+  const withNote = (para: string) => {
+    if (rn() > 0.045) return para;
+    n++;
+    const page = 10 + Math.floor(rn() * 290);
+    const note =
+      books.length && n % 3 !== 0
+        ? `[@${books[n % books.length].key}, p. ${page}]`
+        : `^[Placeholder note ${n}: an aside that would interrupt the sentence, kept at the foot instead.]`;
+    return para.replace(/\.$/, `.${note}`);
+  };
   CHAPTERS.forEach((chapter, ci) => {
     out.push(`## ${ci + 1}. ${chapter}`);
     out.push(paragraph(r, false));
@@ -218,24 +243,10 @@ export function bookPiece(): LabPiece {
       const paras = 13 + Math.floor(r() * 6);
       for (let p = 0; p < paras; p++) {
         if (deep && p % 4 === 2) out.push(`#### ${SUBSECTIONS[Math.floor(p / 4) % SUBSECTIONS.length]}`);
-        out.push(paragraph(r, r() < 0.33));
+        out.push(withNote(paragraph(r, r() < 0.33)));
       }
     }
   });
-  /*
-    Notes at the back, as a book has them — so the contents' way to the
-    citations (`end-matter.ts`) has something to reach before step 5
-    decides what citations really are. Placeholder sources, plainly so.
-  */
-  out.push('## Notes');
-  const notes: string[] = [];
-  for (let n = 1; n <= 36; n++) {
-    const kind = n % 3 === 0 ? 'interview' : n % 3 === 1 ? 'book' : 'essay';
-    notes.push(
-      `${n}. Placeholder source ${n}, *A ${kind[0].toUpperCase()}${kind.slice(1)} Cited in Chapter ${1 + Math.floor((n - 1) / 3)}*, p. ${10 + Math.floor(r() * 290)}.`,
-    );
-  }
-  out.push(notes.join('\n'));
   const body = out.join('\n\n');
   return {
     key: 'book',
@@ -245,5 +256,47 @@ export function bookPiece(): LabPiece {
     headings: countHeadings(body),
     chars: body.length,
     role: 'Generated filler at book size — judge the structure and the speed, never the prose.',
+  };
+}
+
+// ── Notes and citations (step 5) ─────────────────────────────────────────────
+
+/**
+ * A short piece that exercises every case the reading bench has to render:
+ * a plain aside, an aside with a link and emphasis, a citation with and
+ * without a page, a citation INSIDE a note, two citations of one work, and a
+ * key no work has. Four sections, so the contents (five headings up) appear
+ * once the Notes are added at the back.
+ *
+ * ⚠ CHOSEN BY SHAPE, NOT BY NAME, like the default piece: its citations go to
+ * the first Library works that are books with an author, whatever they are
+ * that day — so no title is written into the repository, and the sample keeps
+ * working when the Library changes. Generated words, labelled so.
+ */
+export function notesPiece(works: LibraryWork[]): LabPiece {
+  const books = works.filter((w) => w.kind === 'book' && w.author).slice(0, 3);
+  const cite = (k: number, locator = '') =>
+    books[k]
+      ? `[@${books[k].key}${locator ? `, ${locator}` : ''}]`
+      : `^[A citation would go here; the Library has no book with an author.]`;
+  const body = [
+    '## Why a note at all',
+    `A note is the part of a sentence that would break it. The claim stays in the line and the qualification goes somewhere else — the foot of the page, the margin, a box that opens when asked.^[The Chicago manual calls these *discursive notes*, to tell them from notes that only cite.] This sample is generated to show every case the reading bench has to draw, not to argue anything.`,
+    `A citation is the other kind of note: it says where something came from ${cite(0, 'p. 41')}. Said twice, it is the same source twice ${cite(0, 'p. 112')}, and the Sources list names it once.`,
+    '## A note with things inside it',
+    `An aside can carry its own formatting and links.^[Like *this*, or [a link to the blog](/blog) — the note is Markdown too.] It can cite, as well.^[On the same point, compare ${cite(1, 'ch. 2')}, which puts it more gently.] A citation inside a note is written out in the note's words, never as a second mark.`,
+    '## What happens when a key is wrong',
+    `A key no work has [@no-such-work-in-the-library] is drawn as a question, not hidden — a wrong key should be the first thing a proofread finds.`,
+    '## The last section',
+    `The end matter comes after this: Notes, then Sources ${cite(2)}. Where it sits relative to the subjects and the share row is one of the bench's questions.^[ADR 0023 put the apparatus at the close of the reading, and rejected long sections at the foot.]`,
+  ].join('\n\n');
+  return {
+    key: 'notes',
+    title: 'Notes and Citations: A Sample',
+    body,
+    status: 'sample',
+    headings: countHeadings(body),
+    chars: body.length,
+    role: 'Every kind of note and citation the bench draws, on a short piece. Generated, labelled so.',
   };
 }

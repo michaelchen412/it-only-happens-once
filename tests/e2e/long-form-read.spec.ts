@@ -191,7 +191,8 @@ test.describe('the long-form lab · reading', () => {
     test('the contents end with the notes, set apart, and reach them', async ({ page }) => {
       await open(page, '?piece=book');
       await mark(page).click();
-      const end = rail(page).locator('.lf-row').last();
+      // The last TOP-LEVEL row: Notes now has Sources beneath it (step 5).
+      const end = rail(page).locator('.lf-row[style*="--depth: 0"]').last();
       await expect(end).toHaveClass(/lf-row-end/);
       await expect(end).toHaveText('Notes');
       await expect(rail(page).locator('.lf-row-end')).toHaveCount(1);
@@ -431,6 +432,81 @@ test.describe('the long-form lab · reading', () => {
       await expect(drawer(page, 'sheet')).not.toHaveAttribute('open', '');
       await expect(sheet).toHaveAttribute('open', '');
       await expect(page).toHaveURL(/#read=lab-piece$/);
+    });
+  });
+  test.describe('notes and citations (step 5)', () => {
+    const page_ = (page: Page) => page.locator('[data-lfr-page]');
+
+    test('a mark opens its note where it is; a citation’s mark hangs after the stop', async ({ page }) => {
+      const writes: string[] = [];
+      page.on('request', (r) => {
+        if (r.url().includes('/_actions/')) writes.push(r.url());
+      });
+      await open(page, '?piece=notes');
+      const marks = page_(page).locator('.lfn[data-rv-live]');
+      await expect(marks).toHaveCount(8);
+      // "came from.²", never "came from ²."
+      await expect(page_(page).locator('p', { hasText: 'came from' })).toContainText('came from.2');
+      const trigger = marks.nth(1).locator('.rv__trigger');
+      const box = await trigger.boundingBox();
+      expect(box!.height, 'a mark is something a finger can press').toBeGreaterThan(6);
+      await trigger.click();
+      await expect(marks.nth(1).locator('.rv__pop')).toBeVisible();
+      await expect(marks.nth(1).locator('.rv__pop')).toContainText('David W. Orr, Ecological Literacy');
+      // The second time a work is cited, the short form.
+      await expect(page_(page).locator('li#lfn-3')).toContainText(/^Orr, Ecological Literacy, p\. 112\./);
+      // Sources: once each, by surname, one stop after an initial.
+      await expect(page_(page).locator('li[id^="lfs-"]')).toContainText(['Aurelius', 'Orr, David W. Ecological']);
+      await expect(page.locator('.lfr-warn')).toContainText('no-such-work-in-the-library');
+      expect(writes).toEqual([]);
+    });
+
+    test('in the margin where there is room; popovers where there is not', async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await open(page, '?piece=notes&notes=margin');
+      const sides = page.locator('.lfn-margin-on .lfn-side');
+      await expect(sides).toHaveCount(8);
+      // Each beside its own line, none over the one above.
+      const [m, s] = await Promise.all([
+        page_(page).locator('.lfn[data-lfn="1"]').boundingBox(),
+        sides.first().boundingBox(),
+      ]);
+      expect(Math.abs(m!.y - s!.y)).toBeLessThan(12);
+      expect(s!.x).toBeGreaterThan(m!.x);
+
+      await page.setViewportSize({ width: 1000, height: 900 });
+      await expect(page.locator('.lfn-margin-on')).toHaveCount(0);
+      await page_(page).locator('.lfn .rv__trigger').first().click();
+      await expect(page_(page).locator('.lfn .rv__pop').first()).toBeVisible();
+    });
+
+    test('at the end: a mark jumps to its note, and the note leads back', async ({ page }) => {
+      await open(page, '?piece=notes&notes=end');
+      await page_(page).locator('a.lfn-jump[href="#lfn-2"]').click();
+      await expect(page).toHaveURL(/#lfn-2$/);
+      await expect(page.locator('li#lfn-2')).toBeInViewport();
+      await page.locator('li#lfn-2 .lfn-back').click();
+      await expect(page).toHaveURL(/#lfn-ref-2$/);
+    });
+
+    test('folded: one line at the foot says what is behind it, and the contents still reach it', async ({ page }) => {
+      await open(page, '?piece=notes&foot=folded');
+      const btn = page_(page).locator('.lfn-fold-btn');
+      await expect(btn).toHaveText('Show the 8 notes and 3 sources');
+      await expect(page.locator('li#lfn-1')).toBeHidden();
+      await btn.click();
+      await expect(page.locator('li#lfn-1')).toBeVisible();
+      await expect(btn).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    test('author–date keeps a citation in the line, its brackets with it', async ({ page }) => {
+      await open(page, '?piece=notes&cite=author-date');
+      const cite = page_(page).locator('.lfc').first();
+      await expect(cite).toHaveText(/^\(Orr n\.d\., p\. 41\)/);
+      await cite.locator('.rv__trigger').click();
+      await expect(cite.locator('.rv__pop')).toContainText('Ecological Literacy');
+      // Notes are numbered alone.
+      await expect(page_(page).locator('.lfn[data-rv-live]')).toHaveCount(4);
     });
   });
 });
