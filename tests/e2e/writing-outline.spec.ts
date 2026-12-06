@@ -181,6 +181,27 @@ test.describe('the writing outline · on a desktop', () => {
     expect(seen()).not.toContain('fragments.saveWriting');
   });
 
+  test('the title heads the outline and goes back to the beginning', async ({ page }) => {
+    await openPiece(page, LONG);
+    const start = rail(page).locator('[data-lf-start]');
+    await expect(start).toHaveText('A long piece');
+    await row(page, 'Third part').click();
+    await expect.poll(() => page.locator('#ws-scroll').evaluate((s) => s.scrollTop)).toBeGreaterThan(500);
+    await start.click();
+    await expect.poll(() => page.locator('#ws-scroll').evaluate((s) => s.scrollTop)).toBe(0);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const n = getSelection()?.anchorNode;
+          return (n instanceof Element ? n : n?.parentElement)?.closest('p')?.textContent;
+        }),
+      )
+      .toBe('An opening, before any heading.');
+    // It is the title field's, live.
+    await page.locator('#wsheet input[name="title"]').fill('A retitled piece');
+    await expect(start).toHaveText('A retitled piece');
+  });
+
   test('pressing into the text of a piece just opened stays where you pressed', async ({ page }) => {
     // A loaded piece's caret starts at its END. The press focuses the editor
     // before its own caret is read, and `keepCaretClear` used to reveal the old

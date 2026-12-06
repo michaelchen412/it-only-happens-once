@@ -107,6 +107,8 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
   const focusBtn = $<HTMLButtonElement>('[data-lf-focus]');
   const dropLine = $<HTMLElement>('[data-lf-drop]');
   const docPanel = $<HTMLElement>('#ws-panel-doc');
+  const startBtn = $<HTMLButtonElement>('[data-lf-start]');
+  const titleField = $<HTMLInputElement>('#ws-panel-doc input[name="title"]');
 
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   $<HTMLElement>('[data-lf-kbd]').textContent = mac ? '⌘F' : 'Ctrl F';
@@ -166,6 +168,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
       room for it rather than taking it from the text (writing-outline.css).
     */
     sheet.dataset.outline = entries.length ? 'some' : 'none';
+    nameIt();
     allBtn.hidden = !entries.some((e) => e.kids);
     railEl.toggleAttribute('data-flat', allBtn.hidden);
     if (!jumping) current = whereReading();
@@ -240,6 +243,26 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
     // next jump brings the path back.
     if (!expandAll) entries.forEach((e) => e.kids && hand.set(e.key, false));
     paint(true);
+  });
+
+  // ── The beginning ──────────────────────────────────────────────────────
+  /*
+    The title at the head of the tree goes back to the beginning: the page to
+    the top, then the caret to the start of the text — the order a row's jump
+    uses, for the same reason (`jumpTo`). In Focus, what is in focus becomes
+    whatever opens the piece. Its words are the title field's, live: retitle
+    the piece and the outline follows.
+  */
+  function nameIt() {
+    startBtn.textContent = titleField.value.trim() || 'Untitled';
+  }
+  titleField.addEventListener('input', nameIt);
+  startBtn.addEventListener('click', () => {
+    hand.clear();
+    if (inFocus) focusOn(focusAt(outlineOf(editor.state.doc), 0, focusLevel));
+    void moving(async () => {
+      if (await glide(scroller, 0)) editor.chain().focus('start', { scrollIntoView: false }).run();
+    });
   });
 
   // ── Which section are you in: where you are READING, not the caret ───────

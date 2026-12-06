@@ -436,6 +436,16 @@ const { subjects, constellations = [] } = Astro.props;
               <span class="lf-tools-find" data-lf-hits-count></span>
               <button type="button" class="lf-all" data-lf-all hidden>Expand all</button>
             </div>
+            {
+              /* THE PIECE, AND THE WAY BACK TO ITS BEGINNING — the reader's
+                  rail has the same row (ContentsRail's `.lfr-work`), and for
+                  the same reason: the words before the first heading have no
+                  row of their own, and the only other way up was the ↑ in the
+                  sheet's corner, far from where your eyes are. Michael, 2026-12-05:
+                  "there's no way to go back to the top from the outline side
+                  rail is there?" Its text is the title field's, kept live. */
+            }
+            <button type="button" class="lf-work" data-lf-start title="Go to the beginning"></button>
           </div>
           <div class="lf-rail-body" data-lf-scrollbox>
             <ol class="lf-list" data-lf-tree></ol>
