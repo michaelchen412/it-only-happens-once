@@ -159,13 +159,47 @@ export function keepCaretClear(editor: Editor, editorEl: HTMLElement): void {
     queued = requestAnimationFrame(reveal);
   }
 
+  /*
+    ⚠ A FOCUS THAT A PRESS CAUSED IS NOT A REASON TO REVEAL. A press into the
+    text focuses the editor at `mousedown`, but the caret it places is read a
+    beat later — and for that beat the selection is the OLD one, wherever it
+    was left. Revealing it scrolled the page to that caret and back again for
+    the length of the press. Found 2026-12-05 with the writing outline: open a
+    long piece (its caret starts at the END, where loading the words leaves
+    it), press into the first paragraph, and the sheet jumped to the last page
+    until the button came up; the same after any click in the outline, a
+    scroll, and a click back into the text. The press's own caret arrives as a
+    `selectionUpdate`, which reveals it — and a press that lands on the old
+    caret needs no reveal, because it is under the pointer.
+  */
+  let pressing = false;
+  // The release is listened for per press, and taken off when it comes: an
+  // editor is mounted again on every visit to its room, and a standing
+  // `document` listener per mount would keep every old editor alive.
+  const released = () => {
+    pressing = false;
+    document.removeEventListener('pointerup', released, true);
+    document.removeEventListener('pointercancel', released, true);
+  };
+  editorEl.addEventListener(
+    'pointerdown',
+    () => {
+      pressing = true;
+      document.addEventListener('pointerup', released, true);
+      document.addEventListener('pointercancel', released, true);
+    },
+    true,
+  );
+
   // The keyboard case — the one this file was written for.
   document.addEventListener('kb:settled', schedule);
   // And the ordinary one, which is the same rule applied continuously: typing
   // toward the foot of a long piece walks the caret to the scrollport's edge and
   // the browser keeps it exactly there, flush, forever. These three give it the
   // margin back on every keystroke instead of only when a keyboard moves.
-  editor.on('focus', schedule);
+  editor.on('focus', () => {
+    if (!pressing) schedule();
+  });
   editor.on('selectionUpdate', schedule);
   editor.on('update', schedule);
 }
