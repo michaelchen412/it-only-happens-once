@@ -42,6 +42,7 @@ const TABLES = [
   'subjects',
   'authors',
   'works',
+  'work_aliases',
   'constellations',
   'pages',
   'fragments',

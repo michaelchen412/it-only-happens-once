@@ -1,0 +1,142 @@
+---
+/*
+  WorkFacts — what a work IS, for citing: its kind, who made it in which role,
+  and the facts that kind of work is cited by (ADR 0048). The fields, not a
+  sheet: the Library's "Cited as" sheet and the writing sheet's citing sheet
+  both hold one, and `scripts/work-facts.ts` drives it (`factsEditor`).
+
+  ONE EDITOR, TWO DOORS (plan 47 · phase C, decision 4). A work's facts are
+  the same in every note that cites it, so they are edited in one place in the
+  data — `works.csl` — and with one set of controls in the interface. The
+  Library is where you groom them; the citing sheet is where you meet the gap,
+  mid-sentence, and fill it without leaving the piece.
+
+  ⚠ THE KIND IS A DROPDOWN, GROUPED (Michael, 2026-12-06: "dropdown"). Ten
+  kinds are too many for a row of chips and too few to need a search; the two
+  groups — read, and watched or heard — are how you reach for one.
+
+  ⚠ "NOT KNOWN" IS AN OPTION ONLY WHILE IT IS TRUE. A work the Library never
+  typed cites as a book and says so; once a kind is chosen the option hides,
+  because choosing "not known" again would be a way to lose a fact, not record
+  one.
+
+  The people's options are the Library's authors — the quote sheet's Who,
+  reused — so a name already filed is picked, not retyped.
+*/
+import EntityCombo from './EntityCombo.astro';
+import { WORK_TYPES } from '../../lib/work-types';
+
+interface Props {
+  /** Prefix for the ids inside, so two of these can share a page. */
+  id: string;
+  /** The Library's people: "Who made it" offers them. */
+  people: { id: string; name: string }[];
+}
+const { id, people } = Astro.props;
+
+/** The two ways a kind is reached for: something read, something watched or heard. */
+const READ = new Set(['book', 'chapter', 'article-journal', 'article-magazine', 'webpage']);
+const KIND_GROUPS = [
+  { label: 'Read', types: WORK_TYPES.filter((t) => READ.has(t.id)) },
+  { label: 'Watched or heard', types: WORK_TYPES.filter((t) => !READ.has(t.id)) },
+];
+---
+
+<div class="work-facts" data-work-facts data-people={JSON.stringify(people)}>
+  <label class="f">
+    <span class="f__k">What it is</span>
+    <select data-wf-kind>
+      <option value="" data-wf-unknown>Not known — cited as a book</option>
+      {
+        KIND_GROUPS.map((g) => (
+          <optgroup label={g.label}>
+            {g.types.map((t) => (
+              <option value={t.id}>{t.label}</option>
+            ))}
+          </optgroup>
+        ))
+      }
+    </select>
+  </label>
+  <div class="f">
+    <span class="f__k" id={`${id}-people-k`}>Who made it</span>
+    <ol class="wf-people" aria-labelledby={`${id}-people-k`} data-wf-people></ol>
+    <button type="button" class="wf-add" data-wf-add-person>+ Add someone</button>
+    <span class="f__h">
+      “Given Family”, or “Family, Given” when the surname is more than one word. <em>One name</em> keeps a band — or Marcus
+      Aurelius — whole.
+    </span>
+  </div>
+  <div class="flex flex-col gap-3" data-wf-fields></div>
+  {
+    /* ONE PERSON'S ROW, CLONED PER PERSON. A template rather than rows built
+      from scratch in the script, so the name is the real `EntityCombo` — its
+      styles, its element and its "＋ Add" icon arrive with the component, on a
+      page (the Library) that renders no other combo. The script sets each
+      clone's names and value. */
+  }
+  <template data-wf-person-tpl>
+    <li class="wf-person">
+      <select aria-label="Role" data-wf="role"></select>
+      <EntityCombo name="wf-person" idName="wf-person-id" noun="person" label="Name" placeholder="Given Family" />
+      <label class="wf-one" title="One name, never split or inverted — a band, a mononym">
+        <input type="checkbox" class="checkbox checkbox-xs" data-wf="one" />
+        One name
+      </label>
+      <button type="button" class="btn btn-ghost btn-xs btn-square" aria-label="Remove this person" data-wf="remove"
+        >✕</button
+      >
+    </li>
+  </template>
+</div>
+
+<style is:global>
+  /* The quote sheet's field grammar (`.f`, `.f__k`, `.f__h`) does the rest;
+     only what it has no word for is here. Global, because the rows are built
+     in the browser and carry no scope attribute. */
+  .work-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .wf-people {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .wf-person {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .wf-person select {
+    width: 8.5rem;
+    flex-shrink: 0;
+  }
+  .wf-person entity-combo {
+    flex: 1;
+    min-width: 0;
+  }
+  .wf-one {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+  }
+  .wf-add {
+    align-self: flex-start;
+    margin-top: 0.4rem;
+    font-size: 0.8rem;
+    color: var(--color-primary);
+  }
+  .wf-bad {
+    margin-top: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--color-error);
+  }
+</style>

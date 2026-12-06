@@ -46,6 +46,9 @@ export const TABLES = [
   'subjects',
   'authors',
   'works',
+  // The keys a merge left behind, each still naming a work (ADR 0048). Not
+  // re-derivable: without it, every `[@old-key]` in a body stops resolving.
+  'work_aliases',
   'constellations',
   // The private vocabulary (2026-09-01). ⚠ ABOVE `fragments` because
   // `fragment_shelves` carries into it, and — like `fragment_private_notes`

@@ -12,14 +12,17 @@ import FilterField from '../../components/admin/FilterField.astro';
 import VocabTable from '../../components/admin/VocabTable.astro';
 import VocabActions from '../../components/admin/VocabActions.astro';
 import MergeDialog from '../../components/admin/MergeDialog.astro';
+import WorkFactsSheet from '../../components/admin/WorkFactsSheet.astro';
 import { Icon } from 'astro-icon/components';
+import { fromRow, missingFacts, typeOf, yearOf, type LibraryWork } from '../../lib/work-types';
+import { jsonForScript } from '../../lib/serialize';
 
 const supabase = Astro.locals.supabase;
 
 const [{ data: subjects }, { data: authors }, { data: works }] = await Promise.all([
   supabase.from('subjects').select('id, name, definition').order('name'),
   supabase.from('authors').select('id, name, note').order('name'),
-  supabase.from('works').select('id, title, author_id, year, kind').order('title'),
+  supabase.from('works').select('id, title, slug, author_id, csl').order('title'),
   // ⚠ BY `sort`, NOT BY NAME. The other three vocabularies are lists and sort
   // alphabetically; this one is a SPECTRUM, ordered dark → light, and that
   // ordering is a claim about the material (plan 33 §1). Alphabetising it here
@@ -55,6 +58,29 @@ const shelfNotes: Record<string, number> = {};
 for (const row of shelved ?? []) {
   shelfCount[row.work_id] = (shelfCount[row.work_id] || 0) + 1;
   if (row.note?.trim()) shelfNotes[row.work_id] = (shelfNotes[row.work_id] || 0) + 1;
+}
+
+/* Each work as the citing sheet sees it — its stored facts, with the filing
+   author standing in when no one is named in them (`fromRow`) — for the "Cited
+   as" cell and its sheet. One payload, keyed by id, as the merge picker's is. */
+const authorName = new Map((authors ?? []).map((a) => [a.id, a.name]));
+const citeWorks: Record<string, LibraryWork> = Object.fromEntries(
+  (works ?? []).map((w) => [
+    w.id,
+    fromRow({
+      slug: w.slug,
+      title: w.title,
+      csl: w.csl,
+      author: w.author_id ? (authorName.get(w.author_id) ?? null) : null,
+    }),
+  ]),
+);
+/** "Book · 2002", or what is still missing — the row's one-line answer to "how is it cited?". */
+function citedAs(id: string): { text: string; lacking: string[] } {
+  const w = citeWorks[id];
+  const lacking = missingFacts(w);
+  const year = yearOf(w.item);
+  return { text: w.typed ? [typeOf(w.item).label, year].filter(Boolean).join(' · ') : 'Kind not set', lacking };
 }
 
 /* The merge picker's whole option set, built once. This is what replaces 11,309
@@ -208,60 +234,103 @@ const mergeOptions = {
         columns={[
           { label: 'Title' },
           { label: 'Author' },
-          { label: 'Year', w: 'w-16' },
+          { label: 'Cited as', w: 'w-40' },
           { label: 'Used', w: 'w-14', right: true },
           { label: 'Actions', w: 'w-64' },
         ]}
       >
         {
-          (works ?? []).map((w) => (
-            <tr
-              class="lib-row border-base-300 border-b align-top last:border-0"
-              data-entity="work"
-              data-id={w.id}
-              data-name={w.title}
-              data-search={`${w.title} ${(authors ?? []).find((a) => a.id === w.author_id)?.name ?? ''}`.toLowerCase()}
-              data-uses={workCount[w.id] ?? 0}
-              data-shelves={shelfCount[w.id] ?? 0}
-              data-shelf-notes={shelfNotes[w.id] ?? 0}
-            >
-              <td class="px-3 py-2">
-                <input data-field="title" value={w.title} aria-label="Work title" class="input input-xs w-44" />
-              </td>
-              <td class="px-3 py-2">
-                <select data-field="author_id" class="select select-xs max-w-[10rem]">
-                  <option value="">— none —</option>
-                  {(authors ?? []).map((a) => (
-                    <option value={a.id} selected={a.id === w.author_id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-              </td>
-              <td class="px-3 py-2">
-                <input
-                  data-field="year"
-                  type="number"
-                  value={w.year ?? ''}
-                  aria-label="Year"
-                  class="input input-xs w-16"
-                />
-              </td>
-              <td class="text-faint px-3 py-2 text-right">{workCount[w.id] ?? 0}</td>
-              <td class="px-3 py-2">
-                <input data-field="kind" type="hidden" value={w.kind ?? ''} />
-                <VocabActions entity="work" id={w.id} name={w.title} />
-              </td>
-            </tr>
-          ))
+          (works ?? []).map((w) => {
+            const cited = citedAs(w.id);
+            return (
+              <tr
+                class="lib-row border-base-300 border-b align-top last:border-0"
+                data-entity="work"
+                data-id={w.id}
+                data-name={w.title}
+                data-search={`${w.title} ${(authors ?? []).find((a) => a.id === w.author_id)?.name ?? ''}`.toLowerCase()}
+                data-uses={workCount[w.id] ?? 0}
+                data-shelves={shelfCount[w.id] ?? 0}
+                data-shelf-notes={shelfNotes[w.id] ?? 0}
+              >
+                <td class="px-3 py-2">
+                  <input data-field="title" value={w.title} aria-label="Work title" class="input input-xs w-44" />
+                </td>
+                <td class="px-3 py-2">
+                  <select data-field="author_id" class="select select-xs max-w-[10rem]">
+                    <option value="">— none —</option>
+                    {(authors ?? []).map((a) => (
+                      <option value={a.id} selected={a.id === w.author_id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td class="px-3 py-2">
+                  {/* ⚠ WHAT YEAR AND KIND WERE, AND MORE: the work's citation facts
+                    (`works.csl`), opened in a sheet. The facts ride in a hidden
+                    field so the row's own Save sends the whole work — `works.save`
+                    owns the row, and a field left out would be a fact cleared. */}
+                  <button
+                    type="button"
+                    class="lib-facts"
+                    data-lib-facts
+                    data-lacking={cited.lacking.length || undefined}
+                    title={
+                      cited.lacking.length
+                        ? `A full citation still needs: ${cited.lacking.join(', ')}`
+                        : 'How it’s cited'
+                    }
+                  >
+                    {cited.text}
+                    {cited.lacking.length > 0 && <span class="lib-facts__gap">{cited.lacking.length} missing</span>}
+                  </button>
+                  <input data-field="facts" type="hidden" value={JSON.stringify(w.csl ?? {})} />
+                </td>
+                <td class="text-faint px-3 py-2 text-right">{workCount[w.id] ?? 0}</td>
+                <td class="px-3 py-2">
+                  <VocabActions entity="work" id={w.id} name={w.title} />
+                </td>
+              </tr>
+            );
+          })
         }
       </VocabTable>
     </FilterField>
   </div>
 
   <MergeDialog options={mergeOptions} />
+  <WorkFactsSheet people={(authors ?? []).map((a) => ({ id: a.id, name: a.name }))} />
+  <script type="application/json" id="lib-works" is:inline set:html={jsonForScript(citeWorks)} />
 
   <script>
     import '../../scripts/library';
+    import '../../scripts/library-facts';
   </script>
 </AdminLayout>
+
+<style>
+  /* The "Cited as" cell: a quiet button that reads as the row's answer, and a
+     warning-coloured count when the answer is incomplete. */
+  .lib-facts {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.4rem;
+    padding: 0.15rem 0.35rem;
+    margin-inline: -0.35rem;
+    border-radius: var(--radius-field);
+    font-size: 0.8rem;
+    text-align: left;
+    color: var(--text-muted);
+  }
+  .lib-facts:hover,
+  .lib-facts:focus-visible {
+    background: var(--color-base-200);
+    color: var(--color-base-content);
+  }
+  .lib-facts__gap {
+    font-size: 0.7rem;
+    color: var(--color-warning);
+  }
+</style>

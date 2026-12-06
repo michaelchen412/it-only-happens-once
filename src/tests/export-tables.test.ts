@@ -66,6 +66,7 @@ const ALL: Record<keyof Database['public']['Tables'], true> = {
   subjects: true,
   task_events: true,
   tasks: true,
+  work_aliases: true,
   works: true,
 };
 

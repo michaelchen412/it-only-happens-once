@@ -1160,10 +1160,37 @@ export type Database = {
           },
         ]
       }
+      work_aliases: {
+        Row: {
+          created_at: string
+          slug: string
+          work_id: string
+        }
+        Insert: {
+          created_at?: string
+          slug: string
+          work_id: string
+        }
+        Update: {
+          created_at?: string
+          slug?: string
+          work_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "work_aliases_work_id_fkey"
+            columns: ["work_id"]
+            isOneToOne: false
+            referencedRelation: "works"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       works: {
         Row: {
           author_id: string | null
           created_at: string
+          csl: Json
           id: string
           kind: string | null
           slug: string
@@ -1173,6 +1200,7 @@ export type Database = {
         Insert: {
           author_id?: string | null
           created_at?: string
+          csl?: Json
           id?: string
           kind?: string | null
           slug: string
@@ -1182,6 +1210,7 @@ export type Database = {
         Update: {
           author_id?: string | null
           created_at?: string
+          csl?: Json
           id?: string
           kind?: string | null
           slug?: string

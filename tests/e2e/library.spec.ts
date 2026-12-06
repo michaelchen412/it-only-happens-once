@@ -154,23 +154,70 @@ test.describe('the Library — what the controls send', () => {
 
     let payload: Record<string, string> = {};
     const seen = await stubActions(page, {
-      'works.update': (req) => {
+      'works.save': (req) => {
         payload = formFields(req);
-        return { ok: true };
+        return { ok: true, id: works![0], key: 'unchanged' };
       },
     });
 
     await target.locator('[data-field="title"]').fill('A renamed work');
     await target.locator('.lib-save').click();
 
-    await expect.poll(() => seen()).toEqual(['works.update']);
+    await expect.poll(() => seen()).toEqual(['works.save']);
     expect(payload.id).toBe(works![0]);
     expect(payload.title).toBe('A renamed work');
-    // ⚠ `author_id`, `year` and `kind` ride along on every save, and they must:
-    // the action writes all four columns, so a field left out of the payload is
-    // a field cleared in the database. `kind` is a hidden input for exactly
-    // this reason and is the one a refactor would drop.
-    expect(Object.keys(payload).sort()).toEqual(['author_id', 'id', 'kind', 'title', 'year']);
+    // ⚠ `author_id` and `facts` ride along on every save, and they must:
+    // `works.save` owns the whole row, so a field left out of the payload is a
+    // field cleared in the database. `facts` is a hidden input for exactly this
+    // reason and is the one a refactor would drop. No slug: a rename keeps the
+    // key every citation of the work uses (ADR 0048).
+    expect(Object.keys(payload).sort()).toEqual(['author_id', 'facts', 'id', 'title']);
+    expect(() => JSON.parse(payload.facts)).not.toThrow();
+  });
+
+  test('“Cited as” opens the facts beside the sentence they make, and saves through the row', async ({ page }) => {
+    await page.goto('/admin/library');
+    const works = await twoWorks(page);
+    test.skip(!works, 'needs a work in the Library');
+    const target = row(page, 'work', works![0]);
+
+    let payload: Record<string, string> = {};
+    const seen = await stubActions(page, {
+      // The style itself is `lib/csl.ts`'s, pinned by its unit goldens; here
+      // the question is only that the sheet asks and shows the answer.
+      'citations.preview': () => ({ first: '<i>Stubbed</i>, first.', again: '<i>Stubbed</i>.', entry: 'Entry.' }),
+      'works.save': (req) => {
+        payload = formFields(req);
+        return { ok: true, id: works![0], key: 'unchanged' };
+      },
+    });
+
+    await target.locator('[data-lib-facts]').click();
+    const sheet = page.locator('#work-facts-sheet');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator('[data-wfs-key]')).toHaveText(/^\[@[a-z0-9-]+\]$/);
+
+    await sheet.locator('[data-wf-kind]').selectOption('film');
+    // The main maker follows the kind: whoever was its author is its director now.
+    await expect(sheet.locator('[data-wf="role"]').first()).toHaveValue('director');
+    await sheet.locator('[data-field="publisher"]').fill('Paramount Pictures');
+    await expect(sheet.locator('[data-wfs-first]')).toContainText('Stubbed');
+
+    // A date that is not one is said in the sheet, and nothing is sent.
+    await sheet.locator('[data-field="issued"]').fill('March');
+    await sheet.locator('[data-wfs-save]').click();
+    await expect(sheet.locator('[data-field="issued"]')).toHaveAttribute('aria-invalid', 'true');
+    expect(seen()).not.toContain('works.save');
+
+    await sheet.locator('[data-field="issued"]').fill('2016');
+    await sheet.locator('[data-wfs-save]').click();
+    await expect.poll(() => seen()).toContain('works.save');
+    expect(Object.keys(payload).sort()).toEqual(['author_id', 'facts', 'id', 'title']);
+    expect(JSON.parse(payload.facts)).toMatchObject({
+      type: 'motion_picture',
+      publisher: 'Paramount Pictures',
+      issued: { 'date-parts': [[2016]] },
+    });
   });
 });
 

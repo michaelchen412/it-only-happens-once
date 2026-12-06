@@ -16,6 +16,12 @@
 // the reassurance follows — a warning that opens by reassuring you is a warning
 // you have already stopped reading.
 //
+// ⚠ ONE EXCEPTION, AND IT IS NOT DECIDED HERE: a work a piece CITES (`[@key]`
+// in its text, or in a saved version) is refused by `works.remove` itself,
+// naming the pieces (ADR 0048). A quote filed under a deleted work keeps its
+// words and its line; a citation keeps nothing — its note would read as a
+// hole. The refusal arrives as the action's error, after this confirm.
+//
 // Pure and client-imported, so `/admin/library`'s inline script stays a wiring
 // layer and the wording is reachable from a test.
 

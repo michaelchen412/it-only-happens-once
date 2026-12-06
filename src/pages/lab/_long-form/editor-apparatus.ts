@@ -19,7 +19,7 @@ import { InputRule, Node, mergeAttributes } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
-import { chipName, creatorsLine, type LibraryWork } from './work-types';
+import { chipName, creatorsLine, type LibraryWork } from '../../../lib/work-types';
 
 // ── Reading the syntax ──────────────────────────────────────────────────────
 

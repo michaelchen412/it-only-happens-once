@@ -3,8 +3,8 @@
 // `_long-form/csl.ts` (Chicago notes-bibliography, 18th ed.).
 import { describe, expect, it } from 'vitest';
 import { apparatus, findApparatus, withTabWorks } from '../pages/lab/_long-form/apparatus';
-import { preview } from '../pages/lab/_long-form/csl';
-import type { LibraryWork } from '../pages/lab/_long-form/work-types';
+import { preview } from '../lib/csl';
+import type { LibraryWork } from '../lib/work-types';
 import { bookOf } from '../lib/book';
 import { renderMarkdown } from '../lib/markdown';
 

@@ -10,7 +10,13 @@ import { onPage } from './page';
 const A: Record<string, any> = {
   subject: actions.subjects,
   author: actions.authors,
-  work: actions.works,
+  /*
+    ⚠ `update: save` — a work has ONE write path, `works.save` (ADR 0048), and
+    the citing sheet's "＋ Add" goes through it too. It owns the whole row, so
+    the row's Save sends its facts as well (a hidden field; the "Cited as"
+    sheet edits them).
+  */
+  work: { update: actions.works.save, remove: actions.works.remove, merge: actions.works.merge },
   /*
     ⚠ `update: rename`, AND THE ALIAS IS THE POINT RATHER THAN A SHORTCUT. Every
     other vocabulary's `update` re-derives its slug from the new name; a shelf's

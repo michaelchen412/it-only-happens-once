@@ -12,7 +12,7 @@
 // or in the client script; that is the structural half of the promise.
 
 import type { createSupabaseServerClient } from '../../../lib/supabase';
-import type { LibraryWork } from './work-types';
+import type { LibraryWork } from '../../../lib/work-types';
 
 /** A work the Library knows is a book, and by whom — what the samples cite. */
 const isAuthoredBook = (w: LibraryWork) => w.typed && w.item.type === 'book' && !!w.item.author?.length;

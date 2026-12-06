@@ -16,6 +16,7 @@
 import { fragments, music, readerFormat } from './fragments';
 import { versions } from './versions';
 import { subjects, authors, works } from './vocabulary';
+import { citations } from './citations';
 import { constellations } from './constellations';
 import { sets } from './sets';
 import { shelves } from './shelves';
@@ -40,6 +41,8 @@ export const server = {
   subjects,
   authors,
   works,
+  // How a work's facts read in the house style — a preview, never a write.
+  citations,
   constellations,
   // A curated listen (plan 40 §3) — beside `constellations` because it is the
   // same kind of object: a named, described, curated thing. Not a fragment.

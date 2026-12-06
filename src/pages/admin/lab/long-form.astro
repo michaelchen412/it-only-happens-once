@@ -78,7 +78,7 @@ import {
 import { listAuthors, listWorks } from '../../lab/_long-form/apparatus';
 import EntityCombo from '../../../components/admin/EntityCombo.astro';
 import SheetHeader from '../../../components/admin/SheetHeader.astro';
-import { WORK_TYPES } from '../../lab/_long-form/work-types';
+import { WORK_TYPES } from '../../../lib/work-types';
 
 if (import.meta.env.PROD) return Astro.redirect('/', 302);
 
@@ -896,12 +896,12 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     parseName,
     looksLikeOneName,
     typeOf,
-    withTabWorks,
     workType,
     type CslItem,
     type CslRole,
     type LibraryWork,
-  } from '../../lab/_long-form/work-types';
+  } from '../../../lib/work-types';
+  import { withTabWorks } from '../../lab/_long-form/tab-works';
   import { closeWithExit, openDialog } from '../../../scripts/dialog-close';
   import { confirmDialog } from '../../../scripts/confirm-dialog';
   import { confirmDiscard, dirtyTracker, wireSheetDismiss } from '../../../scripts/sheet-dismiss';

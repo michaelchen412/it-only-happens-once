@@ -22,17 +22,18 @@
 // other read in this lab.
 import type { createSupabaseServerClient } from '../../../lib/supabase';
 import { renderMarkdown } from '../../../lib/markdown';
-import { bibliography, formatCitations, type Cluster } from './csl';
-import { fromLibrary, parseLocator, type LibraryWork } from './work-types';
+import { bibliography, formatCitations, type Cluster } from '../../../lib/csl';
+import { fromRow, parseLocator, type LibraryWork } from '../../../lib/work-types';
 
-export { withTabWorks, type LibraryWork } from './work-types';
+export type { LibraryWork } from '../../../lib/work-types';
+export { withTabWorks } from './tab-works';
 
 type DB = ReturnType<typeof createSupabaseServerClient>;
 
 export async function listWorks(supabase: DB): Promise<LibraryWork[]> {
-  const { data, error } = await supabase.from('works').select('slug, title, year, kind, authors(name)').order('title');
+  const { data, error } = await supabase.from('works').select('slug, title, csl, authors(name)').order('title');
   if (error || !data) return [];
-  return data.map((w) => fromLibrary({ ...w, author: (w.authors as { name: string } | null)?.name ?? null }));
+  return data.map((w) => fromRow({ ...w, author: (w.authors as { name: string } | null)?.name ?? null }));
 }
 
 /** The Library's people, by name — what "Who made it" offers, as the quote sheet's Who does. */

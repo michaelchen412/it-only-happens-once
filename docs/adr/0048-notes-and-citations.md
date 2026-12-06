@@ -1,0 +1,93 @@
+# 0048 — Notes and citations: Pandoc's syntax, Chicago's style, the Library's facts
+
+Status: **Proposed** *(2026-12-06 — accepted when plan 47's phase C ships)*
+Date: 2026-12-06
+
+## Context
+
+A long piece needs an apparatus: an aside that does not belong in the
+sentence, and a way to say where a thing came from. Plan 47
+(`docs/plans/47-the-long-form-lab.md`, step 5) built both on the lab's two
+benches against the real Library, in three rounds, before anything shipped.
+
+Round one wrote its own formatter — "author, *title*" — and Michael asked the
+question that ended it: *"are these things already formatted correctly so they
+are professional-level citations?"* They were not; it made "Aurelius, Marcus"
+and could not cite a film. Round two put the Citation Style Language behind it
+and Chicago's notes-bibliography style in front. Round three made citing a
+sheet in the quote sheet's grammar rather than a dialog, because *"same editing
+experience as the normal workflow of attributing work, e.g. creating a quote."*
+
+What the bench could not settle is where a work's facts live, and what keeps a
+citation pointing at its work for as long as the text exists. Those were
+decided on 2026-12-06 (phase C, decisions 1–6).
+
+## Decision
+
+**A note and a citation are Pandoc Markdown in the body. A citation names a
+Library work by its key. How it reads is Chicago notes-bibliography (18th
+edition), applied by citeproc from facts the work keeps. A work's key never
+breaks.**
+
+1. **The syntax is Pandoc's.** `^[an aside, with its own *Markdown*]` is a
+   note; `[@key]` or `[@key, p. 41]` is a citation, and the key is the work's
+   slug. A body stays portable Markdown — it would typeset through Pandoc
+   unchanged — and nothing new is stored beside it.
+
+2. **The style is not ours.** `chicago-notes-bibliography.csl`, vendored
+   unchanged from the CSL project, applied by citeproc-js through Citation.js
+   (`lib/csl.ts`) — the engine Zotero uses. A full note the first time a work
+   is cited, a short note after, no *ibid.*, a bibliography (*Sources*) at the
+   end. Nothing in this codebase decides how a citation reads. The engine is
+   about a megabyte and server-only; the sheets ask for a preview through an
+   admin action rather than ship it.
+
+3. **A work's facts live on the work, once** — `works.csl`, a CSL-JSON item
+   without its `id` (the slug) or `title` (its column). Ten kinds of work, each
+   with its fields and roles (`lib/work-types.ts`); `cleanFacts` is the one gate
+   in. `author_id` stays, and is a different fact: where the work is *filed*
+   (a quote's Who, "everything by X"), where `csl`'s people are how it is
+   *cited*. With nobody in `csl`, the filing author stands in. `year` and `kind`
+   folded into `csl` and are dropped.
+
+4. **One facts editor, two doors.** `WorkFacts` is the Library's "Cited as"
+   sheet and the citing sheet's lower half; `works.save` is the one write.
+
+5. **A key never breaks.** A rename keeps the slug (it was re-derived from the
+   title until now). A merge keeps the loser's slug as a `work_aliases` row of
+   the survivor, so `[@old]` resolves in the text and in every saved version
+   without a body being rewritten. A delete is refused while any piece, or any
+   saved version of one, cites the work. A slug lives in `works` or in
+   `work_aliases`, never both (triggers on both tables).
+
+The reading and writing halves — how a note opens for a reader, the Notes and
+Sources at the end, the citing sheet in the writing sheet, what publishing
+checks — are added to this record as they ship (phase C, steps C2–C3).
+
+## Alternatives that lost
+
+- **A formatter of our own.** Round one. It knew one shape and got names wrong;
+  every kind of work it met afterwards would have been a new branch.
+- **Author–date** (*(Orr 1992, 41)*). Tried on the bench; Michael chose notes.
+- **A column per fact.** About twenty-five mostly-null columns that citeproc
+  never reads directly and that every new kind of work widens.
+- **Facts kept in the piece** (a per-piece bibliography, as Pandoc's YAML
+  does). The same work cited in two essays would be described twice, and
+  correcting a publisher would mean finding every piece that cites it.
+- **Rewriting bodies on merge.** It edits published text, bumps `updated_at`
+  (a conflict copy in any open sheet), and still leaves saved versions broken.
+- **Allowing the delete and leaving the hole.** `library-delete.ts` argues
+  for allowing deletes of quoted or shelved works, and is right for those — a
+  quote keeps its words and its line. A citation is a key in someone's
+  sentence; deleted, its note reads as nothing at all.
+
+## Consequences
+
+- The Library's works carry more than a label now, and the Library is where
+  their facts are groomed.
+- A slug is permanent. A work filed with a wrong title keeps a slug made from
+  it; that costs nothing a reader sees, because no page is addressed by it.
+- `resolveWork` (the quote sheet's typed From) matches a title before a slug,
+  since a renamed work's slug no longer follows its title.
+- The export carries `work_aliases`; without it, every merged key would stop
+  resolving.

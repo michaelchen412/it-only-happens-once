@@ -1,0 +1,114 @@
+---
+/*
+  WorkFactsSheet — a work's citation facts, from the Library (ADR 0048).
+
+  The Library row keeps what it always had — title, filing author, Save, Merge,
+  Delete — and its "Cited as" cell opens this: the same facts editor the
+  citing sheet holds (`WorkFacts`), the citation as it will read, and the key
+  pieces cite it by. Michael, 2026-12-06 (plan 47 · phase C, decision 4): the
+  Year and Kind fields become "the same facts editor the citing sheet has —
+  one component, one action".
+
+  ⚠ A SHEET, NOT MORE COLUMNS. Ten kinds of work with up to seven fields each
+  and any number of people in roles do not fit a table row; and the judgement
+  is made on the SENTENCE ("does this read right?"), which needs the preview
+  beside the fields — so the row says what it is and the sheet is where it is
+  changed.
+
+  ⚠ ITS SAVE IS THE ROW'S SAVE (`works.save` owns the whole row). The sheet
+  sends its title and facts with the row's filing author, and the page reloads
+  like any other row save — through the same guard, so another row's unsaved
+  edits are asked about, not lost.
+*/
+import SheetHeader from './SheetHeader.astro';
+import WorkFacts from './WorkFacts.astro';
+
+interface Props {
+  /** The Library's people, for "Who made it". */
+  people: { id: string; name: string }[];
+}
+const { people } = Astro.props;
+---
+
+<dialog id="work-facts-sheet" class="drawer-dialog w-full max-w-2xl" aria-labelledby="work-facts-title">
+  <div class="flex h-full flex-col">
+    <SheetHeader titleId="work-facts-title" title="How it’s cited" />
+    <div class="grow overflow-y-auto overscroll-contain">
+      <div class="flex flex-col gap-4 p-6 font-sans">
+        <p id="work-facts-error" hidden role="alert" class="admin-alert"></p>
+        {
+          /* What the reader will see — the quote sheet's "Shows as / Behind
+            it", here the first note, a later one, and the Sources entry. */
+        }
+        <div class="wfs-preview" aria-live="polite">
+          <div class="wfs-row">
+            <span class="wfs-row-k">First note</span>
+            <span class="wfs-row-v" data-wfs-first></span>
+          </div>
+          <div class="wfs-row">
+            <span class="wfs-row-k">After that</span>
+            <span class="wfs-row-v" data-wfs-again></span>
+          </div>
+          <div class="wfs-row">
+            <span class="wfs-row-k">In Sources</span>
+            <span class="wfs-row-v" data-wfs-entry></span>
+          </div>
+          <p class="wfs-missing" data-wfs-missing></p>
+        </div>
+        <WorkFacts id="work-facts" people={people} />
+        {
+          /* The key a piece cites it by. Shown because it is how a citation is
+            written by hand, and because it is the one thing here that never
+            changes — a rename keeps it, a merge keeps it as an alias. */
+        }
+        <p class="f__h">
+          Cited in a piece as <code class="wfs-key" data-wfs-key></code> — the key stays the same when the title changes.
+        </p>
+      </div>
+    </div>
+    <footer class="border-base-300 flex shrink-0 items-center justify-end gap-2 border-t px-6 py-3">
+      <button type="button" class="btn btn-ghost btn-sm normal-case" data-wfs-cancel>Cancel</button>
+      <button type="button" class="btn btn-primary btn-sm normal-case" data-wfs-save>Save</button>
+    </footer>
+  </div>
+</dialog>
+
+<style>
+  .wfs-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-300) 70%, transparent);
+    border-radius: var(--radius-field);
+    background: color-mix(in oklab, var(--color-base-200) 40%, transparent);
+    font-size: 0.875rem;
+  }
+  .wfs-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+  .wfs-row-k {
+    flex-shrink: 0;
+    width: 5.5rem;
+    font-size: 0.75rem;
+    color: var(--text-whisper);
+  }
+  .wfs-row-v {
+    min-width: 0;
+    flex: 1;
+    font-family: var(--font-serif);
+    overflow-wrap: anywhere;
+  }
+  .wfs-missing {
+    font-size: 0.75rem;
+    color: var(--color-warning);
+  }
+  .wfs-missing:empty {
+    display: none;
+  }
+  .wfs-key {
+    font-size: 0.8em;
+  }
+</style>

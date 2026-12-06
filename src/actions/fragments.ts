@@ -17,6 +17,7 @@ import {
   fail,
   fragmentStatus,
   fragmentSlug,
+  likeLiteral,
   requireAdmin,
   optDatetimeLocal,
   optText,
@@ -132,11 +133,30 @@ async function resolveAuthor(sb: DB, name?: string): Promise<string | null> {
   return data.id;
 }
 
-/** Upsert a work by title (optionally linked to an author); return its id. */
+/**
+ * The work a typed title names — or a new one, filed under `authorId`.
+ *
+ * ⚠ BY TITLE FIRST, THEN BY KEY, AND ONLY THEN A NEW ROW. Until 2026-12-06 a
+ * work's slug was re-derived from its title on every rename, so "the work with
+ * this title's slug" and "the work with this title" were the same question and
+ * an upsert on `slug` answered it. Slugs are frozen now (a citation's `[@key]`
+ * must never break; ADR 0048), so a renamed work keeps its OLD slug — and
+ * typing its new title would have filed a second copy beside it. A merged-away
+ * work's key is an alias of the work it went into; typing its title files
+ * there, and the database would refuse a new row taking that key anyway
+ * (`works_slug_is_free_of_aliases`).
+ */
 async function resolveWork(sb: DB, title?: string, authorId?: string | null): Promise<string | null> {
   const t = title?.trim();
   if (!t) return null;
   const slug = slugify(t);
+  const [{ data: named, error: nameErr }, { data: alias, error: aliasErr }] = await Promise.all([
+    sb.from('works').select('id').ilike('title', likeLiteral(t)).order('created_at').limit(1),
+    sb.from('work_aliases').select('work_id').eq('slug', slug).maybeSingle(),
+  ]);
+  if (nameErr || aliasErr) throw fail((nameErr ?? aliasErr)!.message);
+  if (named?.length) return named[0].id;
+  if (alias) return alias.work_id;
   const { error } = await sb
     .from('works')
     .upsert({ title: t, slug, author_id: authorId ?? null }, { onConflict: 'slug', ignoreDuplicates: true });

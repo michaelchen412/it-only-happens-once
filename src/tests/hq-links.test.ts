@@ -67,8 +67,7 @@ describe('sharedFor — the two-hop path', () => {
               id: 'w1',
               slug: 'w-1',
               title: 'Piranesi',
-              kind: 'book',
-              year: 2020,
+              csl: { type: 'book', issued: { 'date-parts': [[2020]] } },
               authors: { name: 'Susanna Clarke' },
             },
           },
@@ -88,6 +87,8 @@ describe('sharedFor — the two-hop path', () => {
     expect(shared.works).toHaveLength(1);
     expect(shared.works[0].title).toBe('Piranesi');
     expect(shared.works[0].authorName).toBe('Susanna Clarke');
+    // The year comes from the work's citation facts, where it is kept.
+    expect(shared.works[0].year).toBe(2020);
     expect(shared.works[0].note).toBe('recommended');
     expect(shared.works[0].fragments.map((f) => f.label)).toEqual(['The first line.', 'The second.']);
     // A different work's quote does not leak in.
@@ -102,7 +103,7 @@ describe('sharedFor — the two-hop path', () => {
             note: null,
             created_at: '1',
             person_id: PERSON,
-            works: { id: 'w1', slug: 'w-1', title: 'Piranesi', kind: null, year: null, authors: null },
+            works: { id: 'w1', slug: 'w-1', title: 'Piranesi', csl: {}, authors: null },
           },
         ],
         person_fragments: [],
@@ -146,7 +147,7 @@ describe('sharedFor — a fragment reachable both ways', () => {
           note: null,
           created_at: '1',
           person_id: PERSON,
-          works: { id: 'w1', slug: 'w-1', title: 'Piranesi', kind: null, year: null, authors: null },
+          works: { id: 'w1', slug: 'w-1', title: 'Piranesi', csl: {}, authors: null },
         },
       ],
       person_fragments: [

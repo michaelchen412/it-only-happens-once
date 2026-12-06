@@ -119,3 +119,74 @@ describe.each(CASES)('$name.merge', ({ action, fn, word }) => {
     });
   });
 });
+
+// ── works.save and works.remove: a work is cited by its key ─────────────────
+//
+// What a fake client can prove here (see its header): what the handler WRITES —
+// that a save never touches the slug, that bad facts are refused before the
+// database is asked — and what it does with rows that come back: a delete
+// refused when a body cites the key. Whether the `like` narrows correctly is
+// the database's half, rehearsed with the migration.
+type FormAction = { orThrow: (input: FormData) => Promise<unknown> };
+const call = (action: unknown, db: FakeDb, fields: Record<string, string>, role: string | null = 'admin') =>
+  ((action as FormAction).orThrow as unknown as (this: unknown, i: FormData) => Promise<unknown>).call(
+    ctxFor(db, role),
+    form(fields),
+  );
+
+describe('works.save', () => {
+  const facts = JSON.stringify({ type: 'book', publisher: 'Penguin', issued: { 'date-parts': [[2004]] } });
+
+  it('writes the title, the filing author and the facts — and never the slug', async () => {
+    const db = fakeDb({ works: { data: [{ id: FROM, slug: 'letters-from-a-stoic' }] } }, { record: true });
+    const result = await call(works.save, db, { id: FROM, title: 'Letters from a Stoic (Penguin)', facts });
+    const update = db.ops('works').find((o) => o.method === 'update');
+    expect(update?.args[0]).toEqual({
+      title: 'Letters from a Stoic (Penguin)',
+      author_id: null,
+      csl: { type: 'book', publisher: 'Penguin', issued: { 'date-parts': [[2004]] } },
+    });
+    // The key a renamed work keeps — the citation `[@letters-from-a-stoic]` still finds it.
+    expect(result).toEqual({ ok: true, id: FROM, key: 'letters-from-a-stoic' });
+  });
+
+  it('refuses facts a work does not keep, before asking the database', async () => {
+    for (const bad of ['{"title":"x"}', '{"type":"thesis"}', 'not json']) {
+      const db = fakeDb({}, { record: true });
+      await expect(call(works.save, db, { id: FROM, title: 'T', facts: bad })).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+      expect(db.calls).toEqual([]);
+    }
+  });
+
+  it('refuses a non-admin', async () => {
+    const db = fakeDb({}, { record: true });
+    await expect(call(works.save, db, { title: 'T', facts: '{}' }, null)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(db.calls).toEqual([]);
+  });
+});
+
+describe('works.remove', () => {
+  const tables = (bodies: string[], versions: string[] = []) => ({
+    works: { data: [{ slug: 'meditations' }] },
+    work_aliases: { data: [] },
+    fragments: { data: bodies.map((body, i) => ({ id: `f${i}`, title: `Piece ${i}`, body })) },
+    fragment_versions: { data: versions.map((body) => ({ fragment_id: 'old', body })) },
+  });
+
+  it('is refused while a piece cites the work, and the refusal names it', async () => {
+    const db = fakeDb(tables(['As he says^[Compare [@meditations, 4.3].], duty first.']), { record: true });
+    await expect(call(works.remove, db, { id: FROM })).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: expect.stringContaining('“Piece 0”'),
+    });
+    expect(db.ops('works').some((o) => o.method === 'delete')).toBe(false);
+  });
+
+  it('counts a key only when it is the whole key — `meditations-2` is another work', async () => {
+    const db = fakeDb(tables(['See [@meditations-2, p. 3].']), { record: true });
+    await expect(call(works.remove, db, { id: FROM })).resolves.toEqual({ ok: true });
+    expect(db.ops('works').some((o) => o.method === 'delete')).toBe(true);
+  });
+});

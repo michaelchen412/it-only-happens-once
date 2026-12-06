@@ -20,7 +20,9 @@
 import { defineAction } from 'astro:actions';
 import { z } from 'astro/zod';
 import { slugify } from '../lib/slug';
-import { type DB, fail, requireAdmin, uniqueSlug, optText, optInt } from './_shared';
+import { cleanFacts, keysCitedIn } from '../lib/work-types';
+import type { Json } from '../lib/database.types';
+import { type DB, fail, likeLiteral, requireAdmin, uniqueSlug, optText, optUuid } from './_shared';
 
 /** `from` and `into`, the only input any of the four merges takes. */
 const mergeInput = z.object({ from: z.uuid(), into: z.uuid() });
@@ -126,40 +128,126 @@ export const authors = {
   }),
 };
 
+/**
+ * The pieces whose text cites a work — by its key or by any key a merge left
+ * pointing at it — and the pieces only an EARLIER VERSION of which does.
+ *
+ * Trashed pieces count: a restore brings the text back, citations and all.
+ * Versions count because resuming one restores its body (plan 47 · phase C,
+ * decision 3: "in the text and in old versions"). `like` narrows it in the
+ * database; `keysCitedIn` decides, so `[@meditations-2]` does not count as
+ * citing `meditations`.
+ */
+async function piecesCiting(sb: DB, workId: string): Promise<string[]> {
+  const [{ data: work, error }, { data: aliases, error: aliasErr }] = await Promise.all([
+    sb.from('works').select('slug').eq('id', workId).maybeSingle(),
+    sb.from('work_aliases').select('slug').eq('work_id', workId),
+  ]);
+  if (error || aliasErr) throw fail((error ?? aliasErr)!.message);
+  if (!work) return [];
+  const keys = [work.slug, ...(aliases ?? []).map((a) => a.slug)];
+  const names = new Map<string, string>();
+  const older = new Set<string>();
+  for (const key of keys) {
+    const pattern = `%[@${likeLiteral(key)}%`;
+    const [{ data: live, error: e1 }, { data: versions, error: e2 }] = await Promise.all([
+      sb.from('fragments').select('id, title, body').like('body', pattern),
+      sb.from('fragment_versions').select('fragment_id, body').like('body', pattern),
+    ]);
+    if (e1 || e2) throw fail((e1 ?? e2)!.message);
+    for (const f of live ?? []) {
+      if (keysCitedIn(f.body ?? '').has(key))
+        names.set(f.id, f.title?.trim() ? `“${f.title.trim()}”` : 'an untitled piece');
+    }
+    for (const v of versions ?? []) if (keysCitedIn(v.body ?? '').has(key)) older.add(v.fragment_id);
+  }
+  const missing = [...older].filter((id) => !names.has(id));
+  if (missing.length) {
+    const { data, error: e3 } = await sb.from('fragments').select('id, title').in('id', missing);
+    if (e3) throw fail(e3.message);
+    for (const f of data ?? [])
+      names.set(f.id, `an earlier version of ${f.title?.trim() ? `“${f.title.trim()}”` : 'an untitled piece'}`);
+  }
+  return [...names.values()];
+}
+
 export const works = {
-  update: defineAction({
+  /*
+    ⚠ THE ONE WRITE PATH FOR A WORK (ADR 0034): the Library's row and its
+    "Cited as" sheet, and the citing sheet's "＋ Add" — all of them here.
+
+    IT OWNS THE WHOLE ROW, as `_shared.ts` says an action must when a field
+    can be cleared: an empty form field never reaches the schema, so "cleared"
+    and "not sent" are the same thing. An absent author means none; the facts
+    are always sent — `{}` when nothing is known.
+
+    ⚠ THE SLUG IS NEVER RE-DERIVED. It was, on every rename, until 2026-12-06 —
+    harmless while nothing addressed a work by it, and fatal once `[@slug]` in a
+    body does: a retitled book would orphan every citation of it, in published
+    text and in every saved version. The slug is fixed when the work is first
+    filed (decision 3 of plan 47's phase C; ADR 0048).
+  */
+  save: defineAction({
     accept: 'form',
     input: z.object({
-      id: z.uuid(),
-      title: z.string().min(1),
-      author_id: optText,
-      year: optInt,
-      kind: optText,
+      id: optUuid,
+      title: z.string().trim().min(1, 'A work needs a title'),
+      author_id: optUuid,
+      facts: z.string().min(1),
     }),
     handler: async (input, ctx) => {
       requireAdmin(ctx);
       const sb = ctx.locals.supabase;
-      const slug = await uniqueSlug(sb, 'works', slugify(input.title), input.id);
-      const { error } = await sb
+      let raw: unknown;
+      try {
+        raw = JSON.parse(input.facts);
+      } catch {
+        throw fail('The facts arrived garbled — nothing was saved.', 'BAD_REQUEST');
+      }
+      const clean = cleanFacts(raw);
+      if (!clean.ok) throw fail(clean.error, 'BAD_REQUEST');
+      const row = { title: input.title, author_id: input.author_id ?? null, csl: clean.facts as Json };
+      if (input.id) {
+        const { data, error } = await sb.from('works').update(row).eq('id', input.id).select('id, slug').maybeSingle();
+        if (error) throw fail(error.message);
+        if (!data) throw fail('That work no longer exists.', 'NOT_FOUND');
+        return { ok: true, id: data.id, key: data.slug };
+      }
+      const slug = await uniqueSlug(sb, 'works', slugify(input.title));
+      const { data, error } = await sb
         .from('works')
-        .update({
-          title: input.title.trim(),
-          slug,
-          author_id: input.author_id ?? null,
-          year: input.year ?? null,
-          kind: input.kind ?? null,
-        })
-        .eq('id', input.id);
+        .insert({ ...row, slug })
+        .select('id, slug')
+        .single();
       if (error) throw fail(error.message);
-      return { ok: true };
+      return { ok: true, id: data.id, key: data.slug };
     },
   }),
+  /*
+    ⚠ REFUSED WHILE A PIECE CITES IT — the one delete in the Library that is.
+    `library-delete.ts` argues the opposite for a quote or a shelf, and both
+    are right: a quote filed under a deleted work keeps its words and its
+    attribution line (`work_id` is set null), and a shelf link is ten seconds
+    to re-add. A citation is a key in someone's text; delete the work and the
+    published note reads as a hole, with nothing to say what was there.
+    Merge is the way to retire a duplicate — its key lives on as an alias.
+  */
   remove: defineAction({
     accept: 'form',
     input: z.object({ id: z.uuid() }),
     handler: async (input, ctx) => {
       requireAdmin(ctx);
-      const { error } = await ctx.locals.supabase.from('works').delete().eq('id', input.id);
+      const sb = ctx.locals.supabase;
+      const citing = await piecesCiting(sb, input.id);
+      if (citing.length) {
+        const list =
+          citing.length > 3 ? `${citing.slice(0, 3).join(', ')} and ${citing.length - 3} more` : citing.join(', ');
+        throw fail(
+          `Not deleted — cited in ${list}. To retire a duplicate, merge it into the other: its citations follow.`,
+          'CONFLICT',
+        );
+      }
+      const { error } = await sb.from('works').delete().eq('id', input.id);
       if (error) throw fail(error.message);
       return { ok: true };
     },

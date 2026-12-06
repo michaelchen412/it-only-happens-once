@@ -19,6 +19,7 @@
 import type { Database } from '../database.types';
 import { plainish, rowTitle, type FragmentType } from '../fragments-display';
 import { one } from './relations';
+import { yearOf } from '../work-types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 type DB = SupabaseClient<Database>;
@@ -46,7 +47,7 @@ export interface SharedWork {
   id: string;
   slug: string;
   title: string;
-  kind: string | null;
+  /** From the work's citation facts (`works.csl`), the one place a work's date is kept. */
   year: number | null;
   authorName: string | null;
   note: string | null;
@@ -125,7 +126,7 @@ export async function sharedFor(sb: DB, personId: string): Promise<Shared> {
   const [{ data: workLinks }, { data: fragmentLinks }] = await Promise.all([
     sb
       .from('person_works')
-      .select('note, created_at, works(id, slug, title, kind, year, authors(name))')
+      .select('note, created_at, works(id, slug, title, csl, authors(name))')
       .eq('person_id', personId)
       // Newest link first. A shelf you add to should show what you just added,
       // rather than filing it alphabetically somewhere you have to hunt for.
@@ -143,8 +144,7 @@ export async function sharedFor(sb: DB, personId: string): Promise<Shared> {
         id: string;
         slug: string;
         title: string;
-        kind: string | null;
-        year: number | null;
+        csl: unknown;
         authors: { name: string } | null;
       }>(row.works);
       return w ? { link: row, work: w } : null;
@@ -191,8 +191,7 @@ export async function sharedFor(sb: DB, personId: string): Promise<Shared> {
     id: work.id,
     slug: work.slug,
     title: work.title,
-    kind: work.kind,
-    year: work.year,
+    year: yearOf(work.csl),
     authorName: work.authors?.name ?? null,
     note: link.note,
     fragments: (byWork.get(work.id) ?? []).map((f) => {
@@ -217,7 +216,7 @@ export async function sharedFor(sb: DB, personId: string): Promise<Shared> {
  */
 export async function pickerOptions(sb: DB): Promise<{ works: WorkOption[]; fragments: FragmentOption[] }> {
   const [{ data: works }, { data: fragments }] = await Promise.all([
-    sb.from('works').select('id, title, year, authors(name)').order('title'),
+    sb.from('works').select('id, title, csl, authors(name)').order('title'),
     sb
       .from('fragments')
       .select('id, type, title, body, attribution, status')
@@ -230,7 +229,7 @@ export async function pickerOptions(sb: DB): Promise<{ works: WorkOption[]; frag
       id: w.id,
       title: w.title,
       authorName: one<{ name: string }>(w.authors)?.name ?? null,
-      year: w.year,
+      year: yearOf(w.csl),
     })),
     fragments: (fragments ?? []).map((f) => ({
       id: f.id,

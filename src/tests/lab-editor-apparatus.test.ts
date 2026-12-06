@@ -6,12 +6,12 @@ import StarterKit from '@tiptap/starter-kit';
 import { getSchema, type JSONContent } from '@tiptap/core';
 import { REPLACED_BY_EDITOR_MARKDOWN, editorMarkdown, markdownManager } from '../scripts/editor-markdown';
 import { apparatusNodes, citationsIn, citeLabel, noteExcerpt } from '../pages/lab/_long-form/editor-apparatus';
-import { fromLibrary } from '../pages/lab/_long-form/work-types';
+import { fromRow } from '../lib/work-types';
 
 const works = new Map(
   [
-    fromLibrary({ slug: 'eco', title: 'Ecological Literacy', year: null, kind: 'book', author: 'David W. Orr' }),
-    fromLibrary({ slug: 'stria', title: 'Stria', year: null, kind: null, author: 'The Band CAMINO' }),
+    fromRow({ slug: 'eco', title: 'Ecological Literacy', csl: { type: 'book' }, author: 'David W. Orr' }),
+    fromRow({ slug: 'stria', title: 'Stria', csl: {}, author: 'The Band CAMINO' }),
   ].map((w) => [w.key, w]),
 );
 const noop = () => {};

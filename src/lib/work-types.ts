@@ -1,5 +1,6 @@
-// What a Library work IS, for citing (plan 47 · step 5, round two). Shared by
-// both benches, server and browser — no dependencies, no DB.
+// What a Library work IS, for citing (docs/plans/47, step 5 → phase C; ADR
+// 0048). Isomorphic — the Library page, the citing sheet, the reading page and
+// the `works.save` action all read it — with no dependencies and no DB.
 //
 // THE MODEL IS CSL'S, NOT OURS. Michael, 2026-12-06, on round one's picker:
 // *"are these things already formatted correctly so they are professional-level
@@ -11,12 +12,14 @@
 // style (Chicago notes-bibliography, 18th ed.; his call, 2026-12-06) is applied
 // by `csl.ts`. Nothing in this file formats a citation.
 //
-// ⚠ THE LIBRARY DOES NOT HOLD THESE FACTS YET. `works` is a title, one author
-// string, a year (0 of 50 set) and a kind (41 of 50 empty) — and most of it is
-// music, by bands and by comma-joined lists of players. `fromLibrary` makes the
-// best item it honestly can and says what is missing; the citing sheet is
-// where the rest gets filled in — in the TAB only, until the facts have a
-// column to live in (a migration, at ship time, with Michael's say-so).
+// THE FACTS LIVE ON THE WORK, in `works.csl` (migration
+// `20261206201637_a_work_holds_its_citation_facts`): the item minus its `id`
+// (the slug is the key) and its `title` (the work's own column). `cleanFacts`
+// is the one gate into that column — `works.save` runs every write through it.
+// A work whose facts were never filled in (most of the Library is music, filed
+// by bands and by comma-joined lists of players) still cites: `fromRow` makes
+// the best item it honestly can from the filing author, and `missingFacts`
+// says what a full citation still lacks.
 
 // ── CSL-JSON, the parts this uses ───────────────────────────────────────────
 
@@ -59,9 +62,9 @@ export interface LibraryWork {
   /** The citation key, `[@key]`: the work's slug. */
   key: string;
   item: CslItem;
-  /** Its type is known — set in the Library, or chosen in this tab. */
+  /** Its kind is known — `csl.type` is set. An unknown kind cites as a book, and says so. */
   typed: boolean;
-  /** `tab`: made or changed in this tab and saved nowhere. */
+  /** `tab`: the long-form lab's stand-in for a save — made or changed in its tab, stored nowhere. */
   origin: 'library' | 'tab';
 }
 
@@ -332,47 +335,155 @@ function guessName(s: string): CslName {
   return parseName(t, false)!;
 }
 
-/** The facts the Library has for a work, as a CSL item — and whether its type was really known. */
-export function fromLibrary(row: {
-  slug: string;
-  title: string;
-  year: number | null;
-  kind: string | null;
-  author: string | null;
-}): LibraryWork {
-  const typed = row.kind === 'book';
-  const item: CslItem = { id: row.slug, type: 'book', title: row.title };
-  const names = (row.author ?? '')
-    .split(/\s*,\s*/)
-    .filter(Boolean)
-    .map(guessName);
-  if (names.length) item.author = names;
-  if (row.year) item.issued = { 'date-parts': [[row.year]] };
+/** A Library row, as a work: its stored facts, its title and key, and — when no one is named in them — its filing author. */
+export function fromRow(row: { slug: string; title: string; csl: unknown; author: string | null }): LibraryWork {
+  const facts = isObject(row.csl) ? (row.csl as Partial<CslItem>) : {};
+  const typed = typeof facts.type === 'string';
+  const item: CslItem = { ...facts, id: row.slug, type: facts.type ?? 'book', title: row.title };
+  // ⚠ THE FILING AUTHOR STANDS IN ONLY FOR NOBODY. `author_id` is which
+  // Library author the work is filed under; the facts' people are how it is
+  // cited, with roles. Once anyone is named in the facts they are the whole
+  // answer — a film filed under its director and cited with its writer too
+  // must not grow a third person out of the filing link.
+  if (!creatorsOf(item).length && row.author?.trim()) {
+    item[typeOf(item).roles[0].role] = row.author
+      .split(/\s*,\s*/)
+      .filter(Boolean)
+      .map(guessName);
+  }
   return { key: row.slug, item, typed, origin: 'library' };
 }
 
 /**
- * The Library as the tab sees it: the works the writing bench made or changed
- * in its tab (kept in `sessionStorage`, sent with "Read it ↗", saved nowhere)
- * laid over the stored ones. Both benches use it, so they agree.
+ * What `works.csl` holds for a work: its item without the key and the title —
+ * and without a kind when none was ever chosen. An untyped work cites as a
+ * book, but that is a stand-in; stored, it would become a fact nobody stated.
  */
-export function withTabWorks(works: LibraryWork[], posted: unknown): LibraryWork[] {
-  let tab: unknown = posted;
-  if (typeof posted === 'string') {
-    try {
-      tab = JSON.parse(posted);
-    } catch {
-      return works;
+export function storedFacts(w: LibraryWork): Record<string, unknown> {
+  const { id: _id, title: _title, ...facts } = w.item;
+  if (!w.typed) {
+    delete (facts as Partial<CslItem>).type;
+    delete facts.genre;
+    delete facts.medium;
+  }
+  return facts;
+}
+
+/** The year a work's stored facts give, if any — the Library row and a person's shelf show it. */
+export function yearOf(csl: unknown): number | null {
+  const y = isObject(csl) ? (csl as Partial<CslItem>).issued?.['date-parts']?.[0]?.[0] : undefined;
+  return typeof y === 'number' ? y : null;
+}
+
+// ── The one gate into `works.csl` ───────────────────────────────────────────
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+const TEXT_FACTS = new Set<string>([
+  'title-short',
+  'container-title',
+  'publisher',
+  'number',
+  'volume',
+  'issue',
+  'page',
+  'URL',
+]);
+const CSL_TYPES = new Set(WORK_TYPES.map((t) => t.csl));
+const NAME_PARTS = ['given', 'family', 'literal'] as const;
+const MAX_TEXT = 500;
+const MAX_PEOPLE = 30;
+
+type Cleaned = { ok: true; facts: Record<string, unknown> } | { ok: false; error: string };
+
+/**
+ * Facts as `works.csl` may hold them — or the sentence saying what is wrong.
+ *
+ * ⚠ A REFUSAL, NOT A FILTER. A fact this file does not define is refused
+ * rather than dropped: the only writer is the facts editor, which writes only
+ * what this file defines, so an unknown key is a bug on its way in — and
+ * dropping it would store something other than what the preview showed,
+ * silently. Blank text is the one thing removed: an emptied field means "not
+ * known".
+ */
+export function cleanFacts(raw: unknown): Cleaned {
+  if (!isObject(raw)) return { ok: false, error: 'The facts arrived as something other than facts.' };
+  const facts: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (k === 'type') {
+      if (typeof v !== 'string' || !CSL_TYPES.has(v))
+        return { ok: false, error: `“${String(v)}” is not a kind of work.` };
+      facts.type = v;
+    } else if (k === 'genre' || k === 'medium') {
+      if (v !== (k === 'genre' ? 'podcast' : 'album')) return { ok: false, error: `Unknown ${k}: “${String(v)}”.` };
+      facts[k] = v;
+    } else if (TEXT_FACTS.has(k)) {
+      if (typeof v !== 'string') return { ok: false, error: `${k} must be text.` };
+      const t = v.trim();
+      if (t.length > MAX_TEXT) return { ok: false, error: `${k} is too long.` };
+      if (k === 'URL' && t && !/^https?:\/\/\S+$/i.test(t)) return { ok: false, error: 'A link starts with https://.' };
+      if (t) facts[k] = t;
+    } else if (k === 'issued') {
+      const date = cleanDate(v);
+      if (!date) return { ok: false, error: 'A date is a year, or year-month-day.' };
+      facts.issued = date;
+    } else if ((ROLES as string[]).includes(k)) {
+      if (!Array.isArray(v) || v.length > MAX_PEOPLE) return { ok: false, error: `${k} must be a list of names.` };
+      const names: CslName[] = [];
+      for (const n of v) {
+        const name = cleanName(n);
+        if (typeof name === 'string') return { ok: false, error: name };
+        if (name) names.push(name);
+      }
+      if (names.length) facts[k] = names;
+    } else {
+      // `title` and `id` land here: the title is its own column and the key is
+      // the slug — the database refuses both too (`works_csl_has_no_title_or_key`).
+      return { ok: false, error: `“${k}” is not a fact a work keeps.` };
     }
   }
-  if (!Array.isArray(tab)) return works;
-  const byKey = new Map(works.map((w) => [w.key, w]));
-  for (const w of tab) {
-    if (w && typeof w.key === 'string' && w.item && typeof w.item === 'object') {
-      byKey.set(w.key, { key: w.key, item: { ...w.item, id: w.key }, typed: !!w.typed, origin: 'tab' });
-    }
+  return { ok: true, facts };
+}
+
+function cleanDate(v: unknown): CslDate | null {
+  const parts = isObject(v) ? v['date-parts'] : null;
+  const d = Array.isArray(parts) && Array.isArray(parts[0]) ? (parts[0] as unknown[]) : null;
+  if (!d || d.length < 1 || d.length > 3 || !d.every((n) => Number.isInteger(n))) return null;
+  const [y, m, day] = d as number[];
+  if (y < 1 || y > 9999 || (m !== undefined && (m < 1 || m > 12)) || (day !== undefined && (day < 1 || day > 31)))
+    return null;
+  return { 'date-parts': [d as [number, number?, number?]] };
+}
+
+/** A name, a sentence saying why it is not one, or null for a blank row. */
+function cleanName(n: unknown): CslName | string | null {
+  if (!isObject(n)) return 'A person must be a name.';
+  const name: CslName = {};
+  for (const [part, t] of Object.entries(n)) {
+    if (!(NAME_PARTS as readonly string[]).includes(part)) return `Unknown part of a name: ${part}.`;
+    if (typeof t !== 'string' || t.length > MAX_TEXT) return 'A name must be text.';
+    if (t.trim()) name[part as (typeof NAME_PARTS)[number]] = t.trim();
   }
-  return [...byKey.values()];
+  if (name.literal && (name.given || name.family)) return 'One name cannot also be split.';
+  return name.literal || name.family || name.given ? name : null;
+}
+
+// ── Keys in a body ──────────────────────────────────────────────────────────
+
+/*
+  `[@key` wherever it stands — in the text, or inside a note's own text, where
+  a citation is just more Markdown. Pandoc's rule for a key: it starts with a
+  letter, digit or `_`, and punctuation is allowed only INSIDE it, so the full
+  stop in `[@seneca.]` ends the key rather than joining it. A backslash before
+  the `[` makes it literal text.
+*/
+const KEY_IN_BODY = /(?<!\\)\[@([A-Za-z0-9_](?:[A-Za-z0-9_]|[:.#$%&+?<>~/-](?=[A-Za-z0-9_]))*)/g;
+
+/** Every work key a Markdown body cites, notes included. */
+export function keysCitedIn(md: string): Set<string> {
+  return new Set([...md.matchAll(KEY_IN_BODY)].map((m) => m[1]));
 }
 
 // ── Saying what a work is, briefly ──────────────────────────────────────────
@@ -388,11 +499,11 @@ export function chipName(item: CslItem): string {
   const first = creatorsOf(item)[0];
   return first ? shortName(first.name) : (item.title ?? item.id);
 }
+/** "a, b and c" — a list as a sentence says it. */
+export const andList = (xs: string[]) =>
+  xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : (xs[0] ?? '');
 /** "David W. Orr", "Ari Hoenig, Gadi Lehavi and Ben Tiberio". */
-export function creatorsLine(item: CslItem): string {
-  const names = creatorsOf(item).map((c) => displayName(c.name));
-  return names.length > 2 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join(' and ');
-}
+export const creatorsLine = (item: CslItem) => andList(creatorsOf(item).map((c) => displayName(c.name)));
 
 /** What a professional citation of it still lacks, in the sheet's words. */
 export function missingFacts(w: LibraryWork): string[] {

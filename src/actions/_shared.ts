@@ -207,6 +207,9 @@ export function requireAdmin(ctx: { locals: App.Locals }): void {
   }
 }
 
+/** A string matched as written by LIKE/ILIKE: its own `%`, `_` and `\` escaped. */
+export const likeLiteral = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
 /**
  * Every table that addresses a row by slug. Each one is its own namespace —
  * a subject and a fragment may both be `forgiveness` and neither is wrong.
@@ -231,6 +234,12 @@ export type SluggedTable =
  * The probe is linear rather than a single `like` query on purpose: these are
  * small tables, the loop is readable, and it stops at the first free number
  * instead of sorting a result set to find one.
+ *
+ * ⚠ A WORK'S NAMESPACE IS TWO TABLES. A work's slug is the key its citations
+ * use (`[@slug]`), and a merged-away work's key lives on in `work_aliases`,
+ * still naming the work it went into — so a new work may not take it. The
+ * database refuses the overlap too (`works_slug_is_free_of_aliases`); probing
+ * here is what turns that refusal into the next free number instead.
  */
 export async function uniqueSlug(sb: DB, table: SluggedTable, base: string, excludeId?: string): Promise<string> {
   const root = base || 'untitled';
@@ -253,7 +262,17 @@ export async function uniqueSlug(sb: DB, table: SluggedTable, base: string, excl
     if (excludeId) q = q.neq('id', excludeId);
     const { data, error } = await q;
     if (error) throw fail(error.message);
-    if (!data || data.length === 0) return candidate;
+    if (data && data.length > 0) continue;
+    if (table === 'works') {
+      const { data: alias, error: aliasErr } = await sb
+        .from('work_aliases')
+        .select('slug')
+        .eq('slug', candidate)
+        .limit(1);
+      if (aliasErr) throw fail(aliasErr.message);
+      if (alias && alias.length > 0) continue;
+    }
+    return candidate;
   }
   throw fail('Could not find a free URL for that name.');
 }

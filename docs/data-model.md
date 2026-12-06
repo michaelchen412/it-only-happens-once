@@ -302,14 +302,26 @@ create table authors (
 );
 create table works (
   id uuid primary key default gen_random_uuid(),
-  title text not null, slug text not null unique,
-  author_id uuid references authors(id) on delete set null,  -- a work belongs to an author
-  year int, kind text, created_at timestamptz not null default now()
+  title text not null,
+  slug text not null unique,          -- ALSO the citation key, [@slug]: set once, never re-derived
+  author_id uuid references authors(id) on delete set null,  -- the FILING author (Who, shelves)
+  csl jsonb not null default '{}',    -- how it is CITED: a CSL-JSON item minus id and title
+  year int, kind text,                -- ⚠ folded into csl (2026-12-06); read by nothing, dropped next
+  created_at timestamptz not null default now()
+);
+-- A merged-away work's key, still naming the work it went into (ADR 0048).
+-- One namespace across both tables: a slug is in works OR here, never both.
+create table work_aliases (
+  slug text primary key,
+  work_id uuid not null references works(id) on delete cascade,
+  created_at timestamptz not null default now()
 );
 -- Fragments carry author_id/work_id as QUERY FACETS only (on delete set null):
 --   alter table fragments add column author_id uuid references authors(id) on delete set null;
 --   alter table fragments add column work_id   uuid references works(id)   on delete set null;
 ```
+
+**A work is also something a long piece CITES** ([ADR 0048](adr/0048-notes-and-citations.md)). `[@slug, p. 41]` in a body names it by key, and the house style (Chicago notes-bibliography, applied by citeproc in [`src/lib/csl.ts`](../src/lib/csl.ts)) needs more than a title to set the note — the kind of work, who made it in which role, publisher, date, container, link. Those are **`works.csl`**: the CSL-JSON item the style reads, minus `id` (the slug is the key) and `title` (its column), written only through `cleanFacts` in [`src/lib/work-types.ts`](../src/lib/work-types.ts). Two names for "who made it", and they are different facts: `author_id` is where the work is **filed** (a quote's Who snaps to it; *everything by X*), `csl`'s people are how it is **cited**, with roles — and when `csl` names nobody, the filing author stands in. Three rules keep a key from ever breaking: a rename **keeps the slug**; a merge keeps the loser's slug as a **`work_aliases`** row of the survivor; and a delete is **refused** while any piece — or any saved version of one — cites the work.
 
 **The three facts, and the line derived from them.** A quote stores **Who** (`author_id`, or `is_self`, or neither), **From** (`work_id`) and **Where** (`details.citation` — free text: *Book 2:2*, *John 3:16*, *Letter 24:19–20, p. 19*). Nothing else is a fact. The shown line is a **rendering** of those three, computed by [`src/lib/provenance.ts`](../src/lib/provenance.ts) and written into `attribution` on every save:
 

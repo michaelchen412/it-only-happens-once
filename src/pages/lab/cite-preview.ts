@@ -13,8 +13,8 @@
   nothing — the work arrives in the request and leaves in the answer.
 */
 import type { APIRoute } from 'astro';
-import { preview } from './_long-form/csl';
-import { parseLocator, type CslItem } from './_long-form/work-types';
+import { preview } from '../../lib/csl';
+import { parseLocator, type CslItem } from '../../lib/work-types';
 
 export const prerender = false;
 
