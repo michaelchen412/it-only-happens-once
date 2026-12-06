@@ -1,6 +1,6 @@
 # Search & highlighting
 
-*How search and match-highlighting work, and the decisions/lessons behind them. The engine lives in [`../src/lib/search-highlight.ts`](../src/lib/search-highlight.ts) and has **four live consumers** — the admin Fragment Manager ([`admin.md`](admin.md) §2), the public blog, the notes pile, and the Observatory's ⌕ (§8), which is the only one that is not about a single table. This document is why they behave identically instead of by coincidence.*
+*How search and match-highlighting work, and the decisions/lessons behind them. The engine lives in [`../src/lib/search-highlight.ts`](../src/lib/search-highlight.ts) and has **four live consumers** — the admin Fragment Manager ([`admin.md`](admin.md) §2), the public blog, the notes pile, and the Observatory's ⌕ (§8), which is the only one that is not about a single table — plus find in a piece, which uses its rules on one document rather than a table (§9). This document is why they behave identically instead of by coincidence.*
 
 ---
 
@@ -253,3 +253,13 @@ something you then cannot reach.
   fix is its precedent: take Escape off the field, `preventDefault`, close.
   Escape **closes rather than clears**, because ADR 0032 makes Escape one of the
   three ways out and this sheet's cost of dismissal is nothing.
+
+## 9. Find in a piece — the writing outline (2026-12-05)
+
+The writing sheet's outline ([`admin.md`](admin.md) §5f) has a find field, and it is not a fifth consumer of the server half: it searches **one document, in the browser**, the one open in the editor. It keeps the engine's rules all the same, so a term finds there exactly what it finds in the manager.
+
+- **The same match.** Literal and case-insensitive, by `indexOf` on lower-cased text — the substring `ilike` performs — and nothing until `MIN_SEARCH` (§3). `findAll` in [`editor-outline.ts`](../src/scripts/editor-outline.ts) walks the textblocks; a match never spans two paragraphs.
+- **The same excerpts, grouped, not ranked.** Each result is a window around the match, built from `highlight()` segments into real `<mark>`s and text nodes, never an HTML string (§2). They are grouped under the section they are in, in document order.
+- ⚠ **One row per match, not per paragraph** — the one place it departs from the manager. There a row is a *piece*, so nearby matches merge into one window; here a row is a *stop* that Enter walks to, and a row standing for three stops would make the walk skip. Rows are capped at 150; every match is still walked and painted.
+- **Painted on the text with the CSS Custom Highlight API**, not with marks in the document: a highlight changes nothing the editor owns, so a search can never become an edit or an autosave.
+

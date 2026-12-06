@@ -124,7 +124,7 @@ Client scripts (`src/scripts/`) are plain TypeScript modules imported by a page'
 
 - **The Sky** (`/`) — the constellation overview; `/{slug}` is one constellation as a typeset suite. Canonical and shareable: the zoom is navigation, and home *is* the overview (`design.md` §13).
 - **The blog** (`/blog`) — writing by date, with quote and music indexes in their own view shapes, plus search and subject filters ([`search.md`](search.md)).
-- **A single piece** (`/blog/[slug]`) — one `writing` fragment in the `.reading` type treatment (`app.css`). An unpublished one is visible to the admin behind a preview bar and 404s for everyone else.
+- **A single piece** (`/blog/[slug]`) — one `writing` fragment in the `.reading` type treatment (`app.css`). An unpublished one is visible to the admin behind a preview bar and 404s for everyone else. **A piece with five or more headings offers its contents**: every heading carries an id (one slugger, `lib/book.ts`, names both the anchor and the row), and one icon beside the read time opens a rail on a desktop or a side sheet on a phone — the same on the permalink and in the feed's Reader sheet. Nothing is shown unasked ([ADR 0045](adr/0045-a-long-piece-is-navigated-by-its-headings.md)).
 - **About** (`/about`) — built from the About builder, with a contact form (Resend + Cloudflare Turnstile).
 
 ## 8. Migration
@@ -158,7 +158,8 @@ src/
     supabase.ts            ← the SERVER client factory only (@supabase/ssr, request-bound).
                              createBrowserClient is imported at its three call sites — auth.md §4
     database.types.ts      ← GENERATED from the live schema; never hand-edit
-    blog.ts, media.ts, markdown.ts, fragment-query.ts, …   ← the corpus half
+    blog.ts, media.ts, markdown.ts, book.ts, fragment-query.ts, …   ← the corpus half
+                             (book.ts: a piece's headings — the outline, the ids, when it has contents)
     hq/                    ← the private half: rules, then loaders (ADR 0016)
   actions/                 ← the one write path; index.ts only composes (ADR 0005)
   scripts/                 ← client-side modules, imported by a page's <script>
@@ -173,7 +174,12 @@ src/
                                A/B benches — each of those answered one question
                                and was deleted 2026-08-10 once it had. What
                                afford-lab argued is now ADR 0022.
+    lab/long-form.astro    ← the long-form bench (plan 47), dev-only like the two above. A
+                             HARNESS, kept on purpose: the e2e suite is read-only against the
+                             live project and so can never show a piece a chapter at a time,
+                             which leaves the lab's specs as the only chapter coverage
     admin/                 ← Today (index), people/, agenda/, notes, fragments, library, …
+      lab/long-form.astro  ← its writing half, under /admin for AdminLayout's locals; dev-only
     auth/callback.ts       ← OAuth code exchange → session cookies
   tests/                   ← vitest: pure functions only (*.test.ts)
   middleware.ts            ← Supabase session refresh + /admin route protection
