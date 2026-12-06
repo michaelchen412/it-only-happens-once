@@ -321,9 +321,14 @@ const shortName = (n: CslName) => n.literal ?? n.family ?? n.given ?? '';
   shows in the sheet's preview and is one tick to correct.
 */
 const GROUP = /\b(trio|quartet|quintet|sextet|ensemble|group|band|orchestra|choir|collective|project)\b/i;
+/** Is this probably one name — a band, a mononym — rather than a person's given and family names? */
+export const looksLikeOneName = (s: string) => {
+  const t = s.trim();
+  return /^the\s/i.test(t) || !/\s/.test(t) || GROUP.test(t);
+};
 function guessName(s: string): CslName {
   const t = s.trim();
-  if (/^the\s/i.test(t) || !/\s/.test(t) || GROUP.test(t)) return { literal: t };
+  if (looksLikeOneName(t)) return { literal: t };
   return parseName(t, false)!;
 }
 

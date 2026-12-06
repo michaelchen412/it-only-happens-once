@@ -751,7 +751,7 @@ test.describe('the long-form lab', () => {
       expect(writes).toEqual([]);
     });
 
-    test('the sheet keeps its size; a search that finds nothing makes the work, and comes back to cite it', async ({
+    test('a work the Library lacks is added in the same sheet, its facts under the citation, and cited', async ({
       page,
     }) => {
       const writes: string[] = [];
@@ -764,38 +764,29 @@ test.describe('the long-form lab', () => {
       await page.keyboard.type(' Seen [@');
       const cite = page.locator('#lf-cite-dialog');
       await expect(cite).toHaveAttribute('open', '');
-      // Measured once it has finished opening (it scales up from 0.97).
-      await cite.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-      const before = await cite.boundingBox();
-      // Round one's box was as tall as its results, so its buttons moved as you typed.
+      // The quote sheet's combo: nothing matches, so its last row adds what you typed.
       await page.keyboard.type('A Film Never Made');
-      const add = cite.locator('[role="option"].lf-w-add');
-      await expect(add).toHaveText(/Add “A Film Never Made” to the Library/);
-      await expect(add).toHaveAttribute('aria-selected', 'true'); // nothing else matched
-      expect(await cite.boundingBox()).toEqual(before);
-
-      await page.keyboard.press('Enter'); // → its facts, in the same sheet
-      const facts = cite.locator('[data-lf-step="work"]');
-      await expect(facts).toBeVisible();
-      await expect(facts.locator('[data-field="title"]')).toHaveValue('A Film Never Made');
-      await facts.locator('.lf-wf-kind', { hasText: 'Film' }).click();
-      // The main maker follows the kind: a film's is its director.
-      await expect(facts.locator('[data-wf="role"]').first()).toHaveValue('director');
-      await facts.locator('[data-wf="name"]').first().fill('Denis Villeneuve');
-      await facts.locator('[data-field="publisher"]').fill('Paramount Pictures');
-      await facts.locator('[data-field="issued"]').fill('2016');
-      await expect(facts.locator('[data-lf-wf-first]')).toContainText(
-        'A Film Never Made, directed by Denis Villeneuve (Paramount Pictures, 2016)',
-      );
-      await expect(facts.locator('[data-lf-wf-missing]')).toHaveText('Everything a full citation needs.');
-      await page.keyboard.press('Enter'); // Add and cite → back, the work picked, the caret in "where in it"
-
-      await expect(facts).toBeHidden();
-      await expect(cite.locator('[data-lf-cite-loc-label]')).toHaveText('Time');
-      await expect(cite.locator('[data-lf-cite-loc]')).toBeFocused();
-      await page.keyboard.type('1:12:30');
-      await expect(cite.locator('[data-lf-cite-reads]')).toContainText('at 1:12:30.');
+      await expect(cite.locator('.entity-combo__opt--create')).toHaveText(/Add work “A Film Never Made”/);
       await page.keyboard.press('Enter');
+
+      // No second step: the work's facts open beneath, its title given, its kind asked.
+      const work = cite.locator('[data-lf-cs-work]');
+      await expect(work).toBeVisible();
+      await expect(work.locator('[data-field="title"]')).toHaveValue('A Film Never Made');
+      await expect(work.locator('[data-lf-wf-kind]')).toBeFocused();
+      await work.locator('[data-lf-wf-kind]').selectOption('film');
+      // The main maker follows the kind: a film's is its director.
+      await expect(work.locator('[data-wf="role"]').first()).toHaveValue('director');
+      await work.locator('[data-lf-wf-people] .entity-combo__field').first().fill('Denis Villeneuve');
+      await work.locator('[data-field="publisher"]').fill('Paramount Pictures');
+      await work.locator('[data-field="issued"]').fill('2016');
+      await cite.locator('[data-lf-cite-loc]').fill('1:12:30');
+      await expect(cite.locator('[data-lf-cite-reads]')).toHaveText(
+        'A Film Never Made, directed by Denis Villeneuve (Paramount Pictures, 2016), at 1:12:30.',
+      );
+      await expect(cite.locator('[data-lf-cite-missing]')).toBeEmpty();
+      await page.keyboard.press('Enter'); // in "Where in it": Cite
+
       await expect(cite).not.toHaveAttribute('open', '');
       await expect(doc(sheet).locator('[data-cite="a-film-never-made"]')).toHaveText('Villeneuve, 1:12:30');
       expect(await markdown(page)).toContain('Seen [@a-film-never-made, 1:12:30]');
@@ -822,8 +813,10 @@ test.describe('the long-form lab', () => {
       const gaps = rows.first().locator('.lf-src-facts');
       await expect(gaps).toHaveText(/missing$/);
       await gaps.click();
-      const facts = page.locator('#lf-cite-dialog [data-lf-step="work"]');
+      const facts = page.locator('#lf-cite-dialog [data-lf-cs-work]');
       await expect(facts).toBeVisible();
+      // Just the work: no citation to place.
+      await expect(page.locator('#lf-cite-dialog [data-lf-cs-citation]')).toBeHidden();
       await expect(facts.locator('[data-field="publisher"]')).toBeFocused();
       await page.keyboard.type('Oxford University Press');
       await facts.locator('[data-field="issued"]').fill('1992');

@@ -77,14 +77,26 @@ function endLists(root: ParentNode) {
  */
 export function enhanceNotes(root: ParentNode, data: NotesData) {
   const { notes, sources } = endLists(root);
+  /*
+    THE NOTE'S OWN NUMBER IS THE WAY BACK — no "↩" after it. Michael,
+    2026-12-06, of the arrow: *"it just doesnt look clean to me."* The arrow is
+    the web's commonest form (Pandoc's and GitHub's footnotes end in one;
+    Wikipedia leads with a caret), and it earns its place because a reader who
+    SCROLLED to the notes has no Back button to press. But the number is
+    already there, already the note's name, and already where the eye starts:
+    making it the link keeps the way back and adds nothing to the line. The
+    list's own markers give way to it, so there is one number, not two.
+  */
+  notes?.classList.add('lfn-list');
   notes?.querySelectorAll(':scope > li').forEach((li, k) => {
     li.id = `lfn-${k + 1}`;
-    const back = document.createElement('a');
-    back.href = `#lfn-ref-${k + 1}`;
-    back.className = 'lfn-back';
-    back.setAttribute('aria-label', `Back to note ${k + 1} in the text`);
-    back.textContent = '↩';
-    li.append(' ', back);
+    const num = document.createElement('a');
+    num.href = `#lfn-ref-${k + 1}`;
+    num.className = 'lfn-num';
+    num.setAttribute('aria-label', `Note ${k + 1} — back to where it is in the text`);
+    num.title = 'Back to the text';
+    num.textContent = `${k + 1}.`;
+    li.prepend(num);
   });
   sources?.querySelectorAll(':scope > li').forEach((li, k) => (li.id = `lfs-${k + 1}`));
   if (data.foot === 'folded') fold(root);

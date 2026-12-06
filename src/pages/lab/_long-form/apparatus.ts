@@ -35,6 +35,13 @@ export async function listWorks(supabase: DB): Promise<LibraryWork[]> {
   return data.map((w) => fromLibrary({ ...w, author: (w.authors as { name: string } | null)?.name ?? null }));
 }
 
+/** The Library's people, by name — what "Who made it" offers, as the quote sheet's Who does. */
+export async function listAuthors(supabase: DB): Promise<string[]> {
+  const { data, error } = await supabase.from('authors').select('name').order('name');
+  if (error || !data) return [];
+  return data.map((a) => a.name as string);
+}
+
 // ── Finding them ─────────────────────────────────────────────────────────────
 
 type Found =

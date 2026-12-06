@@ -455,7 +455,7 @@ test.describe('the long-form lab · reading', () => {
       await expect(marks.nth(1).locator('.rv__pop')).toContainText('David W. Orr, Ecological Literacy');
       // The second time a work is cited, the short form: Chicago's, by its
       // main title (the house style, `_long-form/csl.ts`).
-      await expect(page_(page).locator('li#lfn-3')).toContainText(/^Orr, Ecological Literacy, 112\./);
+      await expect(page_(page).locator('li#lfn-3')).toContainText(/^3\.\s*Orr, Ecological Literacy, 112\./);
       // Sources: once each, by surname, one stop after an initial.
       await expect(page_(page).locator('li[id^="lfs-"]')).toContainText(['Aurelius', 'Orr, David W. Ecological']);
       await expect(page.locator('.lfr-warn')).toContainText('no-such-work-in-the-library');
@@ -486,7 +486,9 @@ test.describe('the long-form lab · reading', () => {
       await page_(page).locator('a.lfn-jump[href="#lfn-2"]').click();
       await expect(page).toHaveURL(/#lfn-2$/);
       await expect(page.locator('li#lfn-2')).toBeInViewport();
-      await page.locator('li#lfn-2 .lfn-back').click();
+      // The note's own number is the way back (no "↩").
+      await expect(page.locator('li#lfn-2 .lfn-num')).toHaveText('2.');
+      await page.locator('li#lfn-2 .lfn-num').click();
       await expect(page).toHaveURL(/#lfn-ref-2$/);
     });
 
@@ -541,9 +543,9 @@ test.describe('the long-form lab · reading', () => {
         f.submit();
       }, works);
       await expect(page.locator('li#lfn-1')).toContainText(
-        /^Arrival, directed by Denis Villeneuve \(Paramount Pictures, 2016\), at 1:12:30\./,
+        /^1\.\s*Arrival, directed by Denis Villeneuve \(Paramount Pictures, 2016\), at 1:12:30\./,
       );
-      await expect(page.locator('li#lfn-2')).toContainText(/^Arrival, at 1:40:02\./);
+      await expect(page.locator('li#lfn-2')).toContainText(/^2\.\s*Arrival, at 1:40:02\./);
       await expect(page.locator('li#lfs-1')).toHaveText('Villeneuve, Denis, dir. Arrival. Paramount Pictures, 2016.');
       // Kept for the page's own re-posts (a setting changed re-renders the same citations).
       await expect(page.locator('input[name="works"][data-lfr-posted]')).toHaveValue(works);
