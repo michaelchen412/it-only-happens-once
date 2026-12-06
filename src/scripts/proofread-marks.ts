@@ -147,9 +147,9 @@ export function proofreadHandle(editor: Editor): ProofreadHandle {
     apply(id) {
       const d = byId(id);
       if (!d) return false;
-      // ⚠ `insertText`, NOT `insertContentAt`. The editor has the Markdown
-      // extension configured with `transformPastedText`, and a content-level
-      // insert can put the replacement through a parser — so an `after`
+      // ⚠ `insertText`, NOT `insertContentAt`. In these editors a string given
+      // to a content-level insert is read as Markdown (`editor-markdown.ts`),
+      // so it would put the replacement through the parser — and an `after`
       // containing `_`, `*`, `#` or a backtick would be mangled into formatting.
       // `insertText` cannot do that.
       //

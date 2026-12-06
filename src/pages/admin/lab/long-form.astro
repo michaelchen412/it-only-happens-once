@@ -458,6 +458,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   import { countWords, minutesForWords } from '../../../lib/reading';
   import { MIN_SEARCH } from '../../../lib/search-highlight';
   import { freshState, join, reshaped, split, textOf, topLevel, type Part } from '../../../scripts/editor-chapters';
+  import { serializeFragment } from '../../../scripts/editor-markdown';
   import { undoDepth } from '@tiptap/pm/history';
   import { TextSelection } from '@tiptap/pm/state';
   import {
@@ -1715,9 +1716,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     function wholeMarkdown(): string {
       if (view !== 'chapter') return handle.getMarkdown();
       parts[active].doc = editor.state.doc;
-      const ser = (editor.storage as unknown as { markdown: { serializer: { serialize: (n: unknown) => string } } })
-        .markdown.serializer;
-      return ser.serialize(join(parts));
+      return serializeFragment(editor, join(parts));
     }
     $<HTMLButtonElement>('[data-lf-read]').addEventListener('click', () => {
       const f = $<HTMLFormElement>('[data-lf-readform]');

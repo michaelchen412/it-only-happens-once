@@ -4,12 +4,12 @@
 // same editor + toolbar + link dialog. Everything is passed as ELEMENTS (not
 // ids) so multiple editors can coexist on a page. The writing composer wraps
 // this with its autosave/publish logic; the About builder wraps it with the
-// page builder. Markdown is the stored value (`editor.storage.markdown`).
+// page builder. Markdown is the stored value (`editor-markdown.ts`).
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import Image from '@tiptap/extension-image';
-import { Markdown } from 'tiptap-markdown';
+import { REPLACED_BY_EDITOR_MARKDOWN, editorMarkdown } from './editor-markdown';
 import { ProofreadMarks, proofreadHandle, type ProofreadHandle } from './proofread-marks';
 import { closeWithExit, openDialog } from './dialog-close';
 import { keepCaretClear } from './caret-reveal';
@@ -146,8 +146,8 @@ export function mountRichEditor(opts: RichEditorOptions): RichEditorHandle {
   const editor = new Editor({
     element: opts.editorEl,
     extensions: [
-      StarterKit,
-      Markdown.configure({ breaks: opts.breaks ?? false, transformPastedText: true, transformCopiedText: true }),
+      StarterKit.configure(REPLACED_BY_EDITOR_MARKDOWN),
+      ...editorMarkdown({ breaks: opts.breaks ?? false, copyAsMarkdown: true }),
       Placeholder.configure({ placeholder: opts.placeholder ?? 'Start writing…' }),
       // `inline: false` — an image is its own block, which is what
       // `![alt](src)` round-trips to and what the reading column wants.
@@ -155,6 +155,7 @@ export function mountRichEditor(opts: RichEditorOptions): RichEditorHandle {
       ...(opts.proofread ? [ProofreadMarks] : []),
     ],
     content: opts.content || '',
+    contentType: 'markdown',
     editorProps: {
       attributes: {
         class: `reading tiptap-doc focus:outline-none${opts.docClass ? ` ${opts.docClass}` : ''}`,
@@ -188,8 +189,7 @@ export function mountRichEditor(opts: RichEditorOptions): RichEditorHandle {
         : undefined,
     },
   });
-  const getMarkdown = () =>
-    (editor.storage as unknown as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown();
+  const getMarkdown = () => editor.getMarkdown();
 
   // ⚠ EVERY EDITOR IN THE BUILDING GETS THIS, not just the writing sheet, and
   // that is why it is here rather than in the composer. A docked toolbar is a
@@ -424,16 +424,15 @@ export function mountMiniEditor(opts: MiniEditorOptions): RichEditorHandle {
         blockquote: false,
         codeBlock: false,
         horizontalRule: false,
-        // The two nodes `lists` lets back in. Spread rather than
-        // `bulletList: opts.lists ? undefined : false` so the disabled case
-        // stays the literal `false` StarterKit documents, and the enabled case
-        // is the node's own defaults rather than a value we chose.
-        ...(opts.lists ? {} : { bulletList: false as const, orderedList: false as const }),
+        // Lists among them: the two list nodes are `editorMarkdown`'s, which
+        // adds them only where `lists` lets them back in.
+        ...REPLACED_BY_EDITOR_MARKDOWN,
       }),
-      Markdown.configure({ breaks: opts.breaks ?? true, transformPastedText: true }),
+      ...editorMarkdown({ breaks: opts.breaks ?? true, lists: !!opts.lists, plain: true }),
       Placeholder.configure({ placeholder: opts.placeholder ?? 'Write…' }),
     ],
     content: '',
+    contentType: 'markdown',
     editorProps: {
       attributes: {
         class: `reading tiptap-doc focus:outline-none${opts.docClass ? ` ${opts.docClass}` : ''}`,
@@ -441,8 +440,7 @@ export function mountMiniEditor(opts: MiniEditorOptions): RichEditorHandle {
       },
     },
   });
-  const getMarkdown = () =>
-    (editor.storage as unknown as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown();
+  const getMarkdown = () => editor.getMarkdown();
 
   // Same reveal as the full editor — a quote's words are short, but a song
   // sheet on a phone is a drawer with a sticky footer, which is the same trap

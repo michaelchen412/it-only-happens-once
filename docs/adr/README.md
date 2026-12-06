@@ -95,7 +95,7 @@ even locally, because plans 18, 22 and 23 had moved to `archive/`.*
 | [0003](0003-fragments-single-table.md) | Single `fragments` table for all three content types | Accepted |
 | [0004](0004-supabase-over-content-collections.md) | Supabase as the content store; not Astro content collections | Accepted |
 | [0005](0005-admin-editing-architecture.md) | Admin edits via Astro Actions; WYSIWYG editor that stores Markdown | Accepted (editor choice superseded by 0006) |
-| [0006](0006-composer-editor-tiptap.md) | Composer editor is TipTap (ProseMirror) with a fixed toolbar; stores Markdown | Accepted |
+| [0006](0006-composer-editor-tiptap.md) | Composer editor is TipTap (ProseMirror) with a fixed toolbar; stores Markdown | Accepted (Markdown package superseded by 0047) |
 | [0007](0007-ai-subject-tagging.md) | AI subject suggestions via Claude Haiku 4.5 (structured output, human-in-loop, privacy) | Accepted |
 | [0008](0008-provenance-and-facets.md) | Authors/works as optional query facets, decoupled from display (the "Bible rule") | Accepted — display half superseded by 0017 |
 | [0009](0009-music-three-roles.md) | Music in three roles (score / paired / annotated fragment); a song's `body` is its "why" | Accepted — the annotated-fragment role superseded by 0031, then retired by 0035; the pairing became a link by 0044; the score stands |
@@ -136,6 +136,7 @@ even locally, because plans 18, 22 and 23 had moved to `archive/`.*
 | [0044](0044-music-is-a-link-on-the-essay.md) | An essay's music is one link on the essay (`music_url`) — a Spotify track, album or playlist, or a YouTube video — with no song record behind it; changing it is not an edit. Supersedes 0011 | Accepted |
 | [0045](0045-a-long-piece-is-navigated-by-its-headings.md) | A long piece is navigated by its headings: one outline, derived and never stored, the same rules for a reader and the writer; a reader sees contents only when asked and only from five headings; the writer's column comes with the first heading and the text never moves | Accepted |
 | [0046](0046-a-book-is-one-piece-read-whole-or-a-chapter-at-a-time.md) | A book is one piece, read whole or a chapter at a time: its chapters are its top-level headings, cut every time and never stored; one setting (`reader_format`) is both the editor's view and how readers get it, and is not an edit; every page has its own address, and a link that ever worked is redirected (302), never a 404 | Accepted |
+| [0047](0047-the-editors-markdown-is-tiptaps-own-held-to-the-page.md) | The editors' Markdown is `@tiptap/markdown`, through one house layer held to the page: each editor parses with its own instance of the site's `marked`; a string given to an editor is Markdown; every difference a reader or the editor could see is fixed at a public seam and pinned by a test | Accepted |
 
 ⚠ **0024–0028 are a BACKFILL, written 2026-08-10 in one sitting**
 (plan 35 (`docs/plans/35-the-decision-has-one-home.md`) · §2), after a sweep of all

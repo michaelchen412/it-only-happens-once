@@ -1,6 +1,6 @@
 # 0006 — Composer editor: TipTap (supersedes the Milkdown choice in ADR-0005)
 
-Status: Accepted
+Status: Accepted (its Markdown package superseded by [ADR 0047](0047-the-editors-markdown-is-tiptaps-own-held-to-the-page.md))
 Date: 2026-07-18
 
 Supersedes the **editor** decision in [ADR 0005](0005-admin-editing-architecture.md). The rest of 0005 (Astro Actions as the mutation layer; a WYSIWYG that stores Markdown) still stands.

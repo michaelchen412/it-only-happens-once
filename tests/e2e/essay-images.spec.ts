@@ -118,7 +118,7 @@ test.describe('images in essays', () => {
 
   test('the image reaches the database as ordinary markdown', async ({ page }) => {
     // The whole point of the round-trip: what gets stored is `![alt](url)`,
-    // which the public sanitizer already allows. If tiptap-markdown ever stops
+    // which the public sanitizer already allows. If the editor's Markdown ever stops
     // serialising the image node, the picture silently vanishes on save — this
     // is the assertion that catches it.
     const { saves } = await stubEverything(page);

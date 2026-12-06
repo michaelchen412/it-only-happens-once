@@ -78,6 +78,7 @@ import {
   type Entry,
 } from './outline-tree';
 import { freshState, join, reshaped, split, textOf, topLevel, type Part } from './editor-chapters';
+import { serializeFragment } from './editor-markdown';
 import type { PageScope } from './page';
 
 /** How readers get a piece — and the view the sheet holds it in. The `reader_format` column. */
@@ -1348,10 +1349,6 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
     clearMatches();
   });
 
-  const serializer = () =>
-    (editor.storage as unknown as { markdown: { serializer: { serialize: (n: unknown) => string } } }).markdown
-      .serializer;
-
   return {
     reset(format) {
       hand.clear();
@@ -1392,7 +1389,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
     body() {
       if (view !== 'chapter') return null;
       parts[active].doc = editor.state.doc;
-      return serializer().serialize(join(parts));
+      return serializeFragment(editor, join(parts));
     },
     wholeText() {
       if (view !== 'chapter') return null;
