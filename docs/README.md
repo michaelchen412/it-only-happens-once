@@ -42,6 +42,7 @@ links are the first thing a stranger meets in `docs/`.)*
 | Offline | **Online-first.** No outbox, no service worker, no queue — one was built and removed within two days | [0010](adr/0010-online-first-writing.md) |
 | An essay's music | **One link on the essay** (`music_url`) — no song record behind it. Supersedes 0011's "a fragment, not a column" | [0044](adr/0044-music-is-a-link-on-the-essay.md) |
 | A long piece's structure | **Its headings, and only its headings** — one derived outline for reader and writer; contents behind one icon from five headings; the writing column arrives with the first heading | [0045](adr/0045-a-long-piece-is-navigated-by-its-headings.md) |
+| A book | **One piece, read whole or a chapter at a time** — chapters are its top-level headings, a cut never stored; one setting (`reader_format`) for the writer's view and the reader's; every page its own address, and no link ever dies | [0046](adr/0046-a-book-is-one-piece-read-whole-or-a-chapter-at-a-time.md) |
 | HQ | A **private second domain** — its tables carry no `anon` policy at all; private by omission | [0012](adr/0012-hq-is-a-private-second-domain.md) |
 | Arrears | **Absence never accumulates.** One row and one date per answer, so a queue of overdue occurrences cannot come into existence | [0013](adr/0013-absence-never-accumulates.md) |
 | Google calendar | **One-way mirror.** The token carries `calendar.events.readonly`, so the rule is enforced by the credential rather than by discipline | [0014](adr/0014-calendar-is-one-way.md) |

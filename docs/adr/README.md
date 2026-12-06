@@ -135,6 +135,7 @@ even locally, because plans 18, 22 and 23 had moved to `archive/`.*
 | [0043](0043-a-script-binds-per-arrival-not-per-document.md) | The Observatory navigates client-side, and an admin script binds its DOM work on every arrival rather than once per document; a `document`/`window` listener inside a boot is scoped so it cannot accumulate | Accepted |
 | [0044](0044-music-is-a-link-on-the-essay.md) | An essay's music is one link on the essay (`music_url`) — a Spotify track, album or playlist, or a YouTube video — with no song record behind it; changing it is not an edit. Supersedes 0011 | Accepted |
 | [0045](0045-a-long-piece-is-navigated-by-its-headings.md) | A long piece is navigated by its headings: one outline, derived and never stored, the same rules for a reader and the writer; a reader sees contents only when asked and only from five headings; the writer's column comes with the first heading and the text never moves | Accepted |
+| [0046](0046-a-book-is-one-piece-read-whole-or-a-chapter-at-a-time.md) | A book is one piece, read whole or a chapter at a time: its chapters are its top-level headings, cut every time and never stored; one setting (`reader_format`) is both the editor's view and how readers get it, and is not an edit; every page has its own address, and a link that ever worked is redirected (302), never a 404 | Accepted |
 
 ⚠ **0024–0028 are a BACKFILL, written 2026-08-10 in one sitting**
 (plan 35 (`docs/plans/35-the-decision-has-one-home.md`) · §2), after a sweep of all

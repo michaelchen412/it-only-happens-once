@@ -262,7 +262,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
       ⚠ THE OPENING HAS NO ROW OF ITS OWN. It had one, "Opening", directly
       under the title row — two rows doing the same thing, one of them in a
       word the author never wrote (Michael took the rec to drop it,
-      2026-12-06). The title row is the way to the opening: it turns to the
+      2026-12-05). The title row is the way to the opening: it turns to the
       first page. Any heading inside the opening sits at the top of the tree,
       as text before the first heading does in the whole view.
     */

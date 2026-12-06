@@ -1,6 +1,6 @@
 # Search & highlighting
 
-*How search and match-highlighting work, and the decisions/lessons behind them. The engine lives in [`../src/lib/search-highlight.ts`](../src/lib/search-highlight.ts) and has **four live consumers** — the admin Fragment Manager ([`admin.md`](admin.md) §2), the public blog, the notes pile, and the Observatory's ⌕ (§8), which is the only one that is not about a single table — plus find in a piece, which uses its rules on one document rather than a table (§9). This document is why they behave identically instead of by coincidence.*
+*How search and match-highlighting work, and the decisions/lessons behind them. The engine lives in [`../src/lib/search-highlight.ts`](../src/lib/search-highlight.ts) and has **four live consumers** — the admin Fragment Manager ([`admin.md`](admin.md) §2), the public blog, the notes pile, and the Observatory's ⌕ (§8), which is the only one that is not about a single table — plus find in a piece, which uses its rules on one document rather than a table (§9), and find across a book for its reader (§9a). This document is why they behave identically instead of by coincidence.*
 
 ---
 
@@ -263,3 +263,11 @@ The writing sheet's outline ([`admin.md`](admin.md) §5f) has a find field, and 
 - ⚠ **One row per match, not per paragraph** — the one place it departs from the manager. There a row is a *piece*, so nearby matches merge into one window; here a row is a *stop* that Enter walks to, and a row standing for three stops would make the walk skip. Rows are capped at 150; every match is still walked and painted.
 - **Painted on the text with the CSS Custom Highlight API**, not with marks in the document: a highlight changes nothing the editor owns, so a search can never become an edit or an autosave.
 
+### 9a. Find in a book, for its reader (2026-12-06)
+
+A book read a chapter per page ([ADR 0046](adr/0046-a-book-is-one-piece-read-whole-or-a-chapter-at-a-time.md)) shows one chapter at a time, so the browser's own find sees one chapter. Its contents carry a find field — on the permalink and in the Reader sheet — that searches **every page** with §9's rules: the same literal, case-insensitive match from `MIN_SEARCH`, the same excerpts drawn by the same `renderHits`, grouped under chapter and section, one row per stop, painted with the Highlight API. Enter walks on across pages, and a result on another page turns to it ([`reader-find.ts`](../src/scripts/reader-find.ts)).
+
+- **The index is every page's own rendering**, fetched on first use from `/blog/<work>/pages.json` and rendered by `readingHtml` — the function `PostArticle` uses — so the blocks searched are the blocks shown and a match's place in one is its place in the other. About 345 KB for the 60,000-word bench book, once, and only for a reader who searches.
+- ⚠ **Only a chapter per page.** A piece read whole gets no field: the browser's find already sees all of it, and a second answer to a solved question is noise.
+- **The term crosses a page turn in the history entry, never the URL** — a copied link must not carry another reader's search — and is taken off on arrival.
+- **Public search knows a book's pages too.** A match in a book read a chapter per page opens on the page that has it, at the section it is under (`writingHref` in [`search-public.ts`](../src/lib/search-public.ts), via `pageOfText` in `lib/book.ts`): the excerpt a result shows is from the text, and the first page of a book usually does not have it.
