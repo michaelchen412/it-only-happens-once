@@ -21,6 +21,16 @@ interface Props {
   title?: string;
 }
 const { surface, title = '' } = Astro.props;
+/*
+  ⚠ THE FOLD POINTS THE WAY THE FOLD GOES, so it differs by surface (Michael,
+  2026-12-05: "does it make sense that the icon … is facing left when it moves
+  right?"). On the page the rail fades back into the left margin: left. In the
+  sheet the sheet's own left edge sweeps RIGHT over the rail
+  (styles/contents.css): right. The lost alternative was one direction-free
+  "sidebar" glyph for both — it says "panel" rather than "put this away", and
+  would be a second unrelated mark beside the list icon that opens it.
+*/
+const fold = surface === 'sheet' ? 'ph:caret-line-right' : 'ph:caret-line-left';
 ---
 
 <nav class:list={['lfr-rail', `lfr-rail--${surface}`]} id={`lfr-rail-${surface}`} aria-label="Contents" data-lfr-rail>
@@ -31,7 +41,7 @@ const { surface, title = '' } = Astro.props;
         Contents
       </span>
       <button type="button" class="lfr-icon-btn" data-lfr-fold aria-label="Hide the contents" title="Hide the contents">
-        <Icon name="ph:caret-line-left" />
+        <Icon name={fold} />
       </button>
     </div>
     {/* The work, and the way to its beginning (plan 47 · R1). */}

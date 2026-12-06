@@ -250,11 +250,13 @@ export default defineConfig({
           // one chapter at a time. Lab-only today — delete with the lab unless
           // the switch ships.
           'scroll',
-          // The long-form lab's reading side (docs/plans/47 · step 2): the
-          // contents' mark under a piece's title, and the rail's way to fold
-          // itself away. `list-bullets`, not `list` — that one is the menu.
+          // A reader's contents (docs/plans/47): the mark beside a piece's read
+          // time, and the rail's way to fold itself away — pointing the way it
+          // goes, so left on the permalink and right in the reading sheet
+          // (ContentsRail). `list-bullets`, not `list` — that one is the menu.
           'list-bullets',
           'caret-line-left',
+          'caret-line-right',
           // The writing bench's Focus (step 3): fold every section but the
           // one you are in. Corners framing a page — "this part", not a
           // target (crosshair) or a shrink (arrows-in).

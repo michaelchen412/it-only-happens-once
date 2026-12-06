@@ -77,6 +77,8 @@ test.describe('the contents · on the permalink', () => {
       expect(await textLeft()).toBeCloseTo(before, 0);
       await expect(rail(page).locator('[data-lfr-start]')).toHaveText('A Manifesto for Practical Empathy');
 
+      // The fold points the way the fold goes: back into the left margin.
+      await expect(rail(page).locator('[data-lfr-fold] svg')).toHaveAttribute('data-icon', 'ph:caret-line-left');
       await rail(page).locator('[data-lfr-fold]').click();
       await expect(rail(page)).toBeHidden();
       await expect(mark(page)).toHaveAttribute('aria-expanded', 'false');
@@ -224,6 +226,11 @@ test.describe('the contents · in the reading sheet', () => {
     const railRows = page.locator('#lfr-rail-sheet .lf-item');
     await expect(railRows.first()).toBeVisible();
     await expect(page.locator('#lfr-rail-sheet [data-lfr-start]')).toHaveText('A Manifesto for Practical Empathy');
+    // …and here, where the sheet's edge sweeps right over the rail: right.
+    await expect(page.locator('#lfr-rail-sheet [data-lfr-fold] svg')).toHaveAttribute(
+      'data-icon',
+      'ph:caret-line-right',
+    );
     await expect.poll(width).toBeGreaterThan(narrow);
 
     const row = railRows.nth(3);
