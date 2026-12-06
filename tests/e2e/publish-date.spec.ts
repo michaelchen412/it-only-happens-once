@@ -22,6 +22,7 @@ async function openDialog(page: import('@playwright/test').Page, status: 'draft'
   test.skip(!constellationId, 'no constellation to reach the composer from');
   await stubActions(page, {
     'fragments.get': (): FragmentGet => ({
+      readerFormat: 'whole',
       id: FRAGMENT,
       type: 'writing',
       title: `A ${status} piece`,

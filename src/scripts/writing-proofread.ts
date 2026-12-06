@@ -36,6 +36,14 @@ export interface ProofreadDeps {
   sheet: HTMLElement;
   /** Closes the ⋯ menu the button lives in. */
   closeMenu: () => void;
+  /**
+   * What the editor holds, comparably — a chapter's record, or null for the
+   * whole piece (`WritingOutline.page`). An answer is placed only if this has
+   * not changed while it was being written.
+   */
+  scope?: () => unknown;
+  /** Whether a piece too long for one pass could be read a chapter at a time instead. */
+  canChapter?: () => boolean;
 }
 
 export interface ProofreadPanel {
@@ -44,7 +52,7 @@ export interface ProofreadPanel {
 }
 
 export function wireProofread(deps: ProofreadDeps): ProofreadPanel {
-  const { editor, marks, titleField, jsError, proofreadBtn, sheet, closeMenu } = deps;
+  const { editor, marks, titleField, jsError, proofreadBtn, sheet, closeMenu, scope, canChapter } = deps;
 
   const pfChip = document.getElementById('ws-pf-chip') as HTMLElement;
   const pfCount = document.getElementById('ws-pf-count') as HTMLElement;
@@ -140,7 +148,17 @@ export function wireProofread(deps: ProofreadDeps): ProofreadPanel {
     // the exact failure this feature exists to prevent, so it says so instead. The
     // action's own `.max()` would also reject it, but only as a validation error
     // that says nothing about what to do.
-    if (body.length > 20_000 || title.length > 300) return pfSay('This one is too long to read in a single pass', 6000);
+    // A book proofreads a chapter at a time (docs/plans/47 D6) — the chapter
+    // in the editor is `body` — so the long piece's refusal says where to go.
+    // A chapter over the cap still refuses, as plainly.
+    if (body.length > 20_000 || title.length > 300)
+      return pfSay(
+        canChapter?.()
+          ? 'This one is too long to read in a single pass — one chapter at a time, it can be'
+          : 'This one is too long to read in a single pass',
+        6000,
+      );
+    const asked = scope?.();
 
     pfRunning = true;
     jsError.hidden = true;
@@ -153,6 +171,8 @@ export function wireProofread(deps: ProofreadDeps): ProofreadPanel {
       if (error || !data) throw error ?? new Error('No answer came back.');
       clearTimeout(pfNoteTimer);
       pfNote = null;
+      // The page turned while it read: the marks are for words not in front of you.
+      if (scope && scope() !== asked) return pfSay('You turned the page — proofread this chapter again', 6000);
       pfTitleFix = data.fixes.find((f) => f.where === 'title') ?? null;
       const placed = marks?.place(data.fixes.filter((f) => f.where === 'body')) ?? 0;
       if (!placed && !pfTitleFix) pfSay('Nothing caught');

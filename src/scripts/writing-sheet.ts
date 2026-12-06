@@ -95,7 +95,7 @@ import { wireVersionsPanel } from './versions-panel';
 import { wireMusicPanel, type PieceMusic } from './music-panel';
 import { wireAddMenu } from './fragment-panel';
 import { wireProofread } from './writing-proofread';
-import { wireWritingOutline } from './writing-outline';
+import { wireWritingOutline, type ReaderFormat } from './writing-outline';
 import { wirePublishDialog } from './writing-publish-dialog';
 import { closeWithExit, openDialog } from './dialog-close';
 import { wireSheetDismiss } from './sheet-dismiss';
@@ -137,7 +137,7 @@ onPage((page) => {
 
   const {
     editor,
-    getMarkdown,
+    getMarkdown: editorMarkdown,
     proofread: marks,
   } = mountRichEditor({
     // The composer is the only editor that asks for this — the capture box, the
@@ -167,6 +167,16 @@ onPage((page) => {
       },
     },
   });
+
+  /*
+    ⚠ THE WHOLE PIECE, WHATEVER THE EDITOR HOLDS. A long piece read a chapter
+    at a time is held in the editor one chapter at a time (the outline below),
+    and every save, version, conflict copy and publish preflight must still see
+    the whole of it — a book is one piece. `outline.body()` joins the chapters
+    back; it is null when the editor already holds everything. `outline` is
+    wired further down; this only runs once a piece is open.
+  */
+  const getMarkdown = () => outline.body() ?? editorMarkdown();
 
   // ---- status indicator ----
   function setSaving() {
@@ -200,8 +210,9 @@ onPage((page) => {
   // precisely so these two can't drift into disagreeing about the same piece.
   const countEl = document.getElementById('ws-count') as HTMLElement;
 
+  /** The whole piece's length — in the chapter view too (the publish preflight reads it). */
   function measure(): { words: number; minutes: number } {
-    const words = countWords(editor.getText({ blockSeparator: ' ' }));
+    const words = countWords(outline.wholeText() ?? editor.getText({ blockSeparator: ' ' }));
     return { words, minutes: minutesForWords(words) };
   }
 
@@ -210,6 +221,14 @@ onPage((page) => {
     countEl.hidden = words === 0; // an empty sheet shouldn't announce "0 words · 1 min"
     // The trailing separator belongs to the count, so the status text beside it
     // stays a plain sentence: "1,240 words · 6 min · Saved 14:32".
+    if (outline.page()) {
+      // A chapter at a time: what is in front of you, then the whole. No
+      // minutes — a chapter's read time is the reader's line (plan 47 D4),
+      // and the work's would sit beside a count that is not the work's.
+      const here = countWords(editor.getText({ blockSeparator: ' ' }));
+      countEl.textContent = `${here.toLocaleString()} words in this chapter · ${words.toLocaleString()} in all ·`;
+      return;
+    }
     countEl.textContent = `${words === 1 ? '1 word' : `${words.toLocaleString()} words`} · ${minutes} min ·`;
   }
 
@@ -692,6 +711,7 @@ onPage((page) => {
       titleField.value = words.title;
       excerptField.value = words.excerpt;
       editor.commands.setContent(words.body, { emitUpdate: false });
+      outline.replaced(); // the whole piece is in the editor again: a chapter at a time, it is cut anew
       renderCount(); // setContent emits no update, so the signals need telling
       // Truthful the moment it's set, unlike the autosave path: these words were
       // just read back OFF the server, so "kept as a version" is already the case.
@@ -729,6 +749,8 @@ onPage((page) => {
     constellationIds?: string[];
     /** The piece's music (ADR 0044), or null. Comes from `fragments.get`. */
     music?: PieceMusic | null;
+    /** How readers get it, which is the view it opens in (`readerFormat.set`). */
+    readerFormat?: ReaderFormat;
   }
 
   function populate(d: Loaded | null) {
@@ -784,7 +806,6 @@ onPage((page) => {
     // behind by a crash.
     versionsPanel.setFragment(d?.id ?? null, !!d && d.status === 'published');
     restStatus();
-    renderCount(); // setContent above emits no update, so measure it directly
     updateViewLink(d?.slug ?? '');
     const memberIds = d?.constellationIds ?? [];
     picker.setFragment(d?.id ?? null, memberIds);
@@ -794,7 +815,13 @@ onPage((page) => {
     musicPanel.setFragment(d?.id ?? null, d?.music ?? null);
     tabs.select('doc'); // always open on the writing, never mid-composition
     pfReset(); // a mark from the last piece must not linger (docs/plans/22 · Piece 7)
-    outline.reset(); // nor a search, a fold or a peek — and the sheet's width follows the headings
+    // Nor a search, a fold or a peek — and the sheet's width follows the
+    // headings. A piece read a chapter at a time opens on its first chapter.
+    outline.reset(d?.readerFormat ?? 'whole');
+    // setContent above emits no update, so measure it directly — here, after
+    // the outline has the piece, because in the chapter view the count names
+    // the chapter.
+    renderCount();
     acquireEditLock(idField.value);
   }
 
@@ -1066,6 +1093,11 @@ onPage((page) => {
     proofreadBtn,
     sheet,
     closeMenu: closeMoreMenu,
+    // A book is proofread a chapter at a time (plan 47 D6): the chapter in
+    // the editor is what it reads, and an answer that comes back after the
+    // page has turned is for a page no longer there.
+    scope: () => outline.page(),
+    canChapter: () => !outline.page() && outline.canChapter(),
   });
 
   // ---- the outline (docs/plans/47) ----
@@ -1077,7 +1109,37 @@ onPage((page) => {
     sheet,
     editor,
     scroller: document.getElementById('ws-scroll') as HTMLElement,
+    // A chapter moving among chapters changes the piece without a
+    // transaction (the editor's text is untouched), so it is an edit by hand.
+    onEdit,
+    onFormat: writeFormat,
+    onTurn() {
+      pfReset(); // a mark from the last chapter must not sit on this one
+      renderCount();
+    },
   });
+
+  /*
+    The Whole / One-chapter switch is how readers get the piece, so it is
+    written the moment it is pressed — `readerFormat.set`, straight to the row
+    like the music link, never with the words. A piece that has never been
+    saved has no row to write to yet, so it is saved first (it has two
+    chapters, so it has words). False sends the switch back.
+  */
+  async function writeFormat(format: ReaderFormat): Promise<boolean> {
+    if (loadFailed) return false;
+    jsError.hidden = true;
+    if (!serverHasRow && !((await save(savedStatus)) && serverHasRow)) return false;
+    try {
+      const { error } = await actions.readerFormat.set({ fragment_id: idField.value, format });
+      if (!error) return true;
+      jsError.textContent = `Couldn’t change how readers get it — ${formatActionError(error)}`;
+    } catch (e) {
+      jsError.textContent = `Couldn’t change how readers get it — ${formatActionError(e)}`;
+    }
+    jsError.hidden = false;
+    return false;
+  }
 
   // ---- triggers: events, buttons, deep links ----
   page.on(document, 'writing:edit', (e) => {

@@ -144,6 +144,7 @@ test.describe('the Music tab — a save that never answers', () => {
 
     await stubActions(page, {
       'fragments.get': (): FragmentGet => ({
+        readerFormat: 'whole',
         id: FRAGMENT,
         type: 'writing',
         title: 'A piece with no music yet',

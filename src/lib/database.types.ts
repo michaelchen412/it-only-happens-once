@@ -572,6 +572,7 @@ export type Database = {
           music_url: string | null
           occurred_at: string
           published_at: string | null
+          reader_format: string
           slug: string
           source_url: string | null
           status: Database["public"]["Enums"]["fragment_status"]
@@ -594,6 +595,7 @@ export type Database = {
           music_url?: string | null
           occurred_at?: string
           published_at?: string | null
+          reader_format?: string
           slug: string
           source_url?: string | null
           status?: Database["public"]["Enums"]["fragment_status"]
@@ -616,6 +618,7 @@ export type Database = {
           music_url?: string | null
           occurred_at?: string
           published_at?: string | null
+          reader_format?: string
           slug?: string
           source_url?: string | null
           status?: Database["public"]["Enums"]["fragment_status"]

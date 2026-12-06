@@ -39,6 +39,7 @@ async function openSheet(page: import('@playwright/test').Page, music: FragmentG
   const setCalls: Array<string | null> = [];
   const seen = await stubActions(page, {
     'fragments.get': (): FragmentGet => ({
+      readerFormat: 'whole',
       id: FRAGMENT,
       type: 'writing',
       title: 'A piece with music',

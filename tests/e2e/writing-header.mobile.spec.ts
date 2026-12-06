@@ -28,6 +28,7 @@ const ISO = '2026-07-20T10:00:00.000Z';
 async function openPublished(page: Page) {
   await stubActions(page, {
     'fragments.get': (): Returns<typeof actions.fragments.get> => ({
+      readerFormat: 'whole',
       id: FRAGMENT,
       type: 'writing',
       title: 'A published piece',

@@ -13,7 +13,7 @@
 // namespace lives in its own module beside it. Shared internals are in
 // _shared.ts. Add a namespace by adding a file, never by growing this one.
 // ============================================================================
-import { fragments, music } from './fragments';
+import { fragments, music, readerFormat } from './fragments';
 import { versions } from './versions';
 import { subjects, authors, works } from './vocabulary';
 import { constellations } from './constellations';
@@ -36,6 +36,7 @@ export const server = {
   shelves,
   versions,
   music,
+  readerFormat,
   subjects,
   authors,
   works,

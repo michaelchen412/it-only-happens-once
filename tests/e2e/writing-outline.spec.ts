@@ -53,6 +53,7 @@ async function openPiece(page: Page, body: string) {
   const saves: string[] = [];
   const seen = await stubActions(page, {
     'fragments.get': (): FragmentGet => ({
+      readerFormat: 'whole',
       id: ID,
       type: 'writing',
       title: 'A long piece',

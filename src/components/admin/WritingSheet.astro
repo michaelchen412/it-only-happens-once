@@ -419,6 +419,44 @@ const { subjects, constellations = [] } = Astro.props;
               <span class="lf-say" data-lf-say aria-live="polite"></span>
               <span class="lf-tools-outline">Outline</span>
               {
+                /* WHOLE PIECE / ONE CHAPTER — and it is how READERS get the
+                  piece too: one setting, written the moment you switch
+                  (`readerFormat.set`; Michael, 2026-12-05: "I dont see any
+                  practical case where if I select one way for the reader, I
+                  wouldnt want to work on it in the same way"). The tooltips
+                  say so, because this is the one place that decides it.
+                  ⚠ SMALL ON PURPOSE: on the bench's first full-width bar,
+                  Michael — "it doesn't need to take up so much real estate".
+                  It is set once per piece and left alone. Shown only from two
+                  top-level headings: never chrome on an essay. */
+              }
+              <div
+                class="lf-view"
+                role="group"
+                aria-label="How this piece is read — by you here, and by readers"
+                data-lf-view
+                hidden
+              >
+                <button
+                  type="button"
+                  data-view="whole"
+                  aria-pressed="true"
+                  aria-label="Whole piece — readers get one page"
+                  title="Whole piece — readers get one page"
+                >
+                  <Icon name="ph:scroll" />
+                </button>
+                <button
+                  type="button"
+                  data-view="chapter"
+                  aria-pressed="false"
+                  aria-label="One chapter at a time — readers get a chapter per page"
+                  title="One chapter at a time — readers get a chapter per page"
+                >
+                  <Icon name="ph:book-open" />
+                </button>
+              </div>
+              {
                 /* FOCUS: every section but the one you are in folds to its
                   heading. Small on purpose — it is a way of looking you turn
                   on now and then, beside the word for what it acts on. */
@@ -475,6 +513,21 @@ const { subjects, constellations = [] } = Astro.props;
             decision — see admin.css. */
           }
           <div id="ws-editor" class="reading mt-6 min-h-96"></div>
+          {
+            /* The foot of a chapter, in the chapter view only: where the
+              chapter ends, the next one is one click — the way a book has a
+              next page, rather than sending you back up to the outline. */
+          }
+          <nav class="lf-turn" aria-label="Chapters" data-lf-turn hidden>
+            <button type="button" class="lf-turn-btn" data-lf-turn-to="prev">
+              <span class="lf-turn-dir">← Previous</span>
+              <span class="lf-turn-title" data-lf-turn-title></span>
+            </button>
+            <button type="button" class="lf-turn-btn lf-turn-next" data-lf-turn-to="next">
+              <span class="lf-turn-dir">Next →</span>
+              <span class="lf-turn-title" data-lf-turn-title></span>
+            </button>
+          </nav>
 
           {
             /* DELETE LEFT THE TOP BAR (docs/plans/16 · Piece 1). It was sitting

@@ -4,30 +4,39 @@
 // field that lists every match in its sentence, rows that drag to move a
 // section, and Focus, which folds every other section to its heading. All of
 // it was settled on the lab's bench (`/admin/lab/long-form`) with Michael
-// using it on the manifesto; this is that bench's WHOLE-PIECE view, mounted on
-// the real sheet. The chapter view is phase B and is not here.
+// using it on the manifesto and a generated book; this is that bench, mounted
+// on the real sheet — the whole piece, or ONE CHAPTER AT A TIME, which is also
+// how readers get it (the piece's `reader_format`; one setting, not two).
 //
 // The pieces it is built from:
 //   · `editor-outline.ts` — the outline of a ProseMirror document, where you
 //     are in it, the jump, find;
 //   · `editor-moving.ts`  — where a section may move, and what Focus folds;
 //   · `outline-tree.ts`   — the tree's DOM and the glide, shared with the
-//     reader's contents.
+//     reader's contents;
+//   · `editor-chapters.ts` — the cut into chapters, and why the editor holds
+//     one chapter's state at a time.
 // This file is the gestures and the state that ties them to one sheet.
 //
 // ⚠ IT NEVER SAVES ANYTHING ITSELF. A move is an edit like any other — one
 // transaction on the editor — so `writing-sheet.ts` hears it through TipTap's
-// `update` and autosaves it exactly as it would a keystroke. Nothing else here
-// touches the document: the tree, find and Focus only read it and paint over
-// it. The find field lives inside `#ws-form`, which treats every `input` as an
+// `update` and autosaves it exactly as it would a keystroke. The one edit with
+// no transaction is a CHAPTER moving among chapters (the text in the editor
+// does not change), which is told through `onEdit`. Every save is of the WHOLE
+// piece: in the chapter view `body()` joins the chapters back together, and
+// the sheet saves that. Nothing else here touches the document: the tree,
+// find and Focus only read it and paint over it. The find field lives inside `#ws-form`, which treats every `input` as an
 // edit, so `writing-sheet.ts` excludes the rail by id (`#ws-outline`).
 //
-// ⚠ WIRED BY THREE HOOKS, NOT WOVEN IN. `writing-sheet.ts` is deliberately
-// not split (its header says why), so features arrive as modules it calls —
-// as `writing-proofread.ts` does: mount, `reset()` when a piece is loaded,
-// `opened()` once the sheet is on screen.
+// ⚠ WIRED BY HOOKS, NOT WOVEN IN. `writing-sheet.ts` is deliberately not
+// split (its header says why), so features arrive as modules it calls — as
+// `writing-proofread.ts` does: mount, `reset(format)` when a piece is loaded,
+// `opened()` once the sheet is on screen, `replaced()` when a version's words
+// go back in, and `body()` / `wholeText()` / `page()` wherever the sheet must
+// see the whole piece rather than the chapter in the editor.
 
 import type { Editor } from '@tiptap/core';
+import { undoDepth } from '@tiptap/pm/history';
 import { TextSelection } from '@tiptap/pm/state';
 import { MIN_SEARCH } from '../lib/search-highlight';
 import {
@@ -50,6 +59,7 @@ import {
   focusCss,
   focusRange,
   moveSection,
+  reorder,
   sectionOf as sectionSpan,
   slotsFor,
   stepSlot,
@@ -67,13 +77,38 @@ import {
   targetFor,
   type Entry,
 } from './outline-tree';
+import { freshState, join, reshaped, split, textOf, topLevel, type Part } from './editor-chapters';
 import type { PageScope } from './page';
 
+/** How readers get a piece — and the view the sheet holds it in. The `reader_format` column. */
+export type ReaderFormat = 'whole' | 'chapters';
+
 export interface WritingOutline {
-  /** A piece was just loaded into the editor: forget everything about the last one. */
-  reset(): void;
+  /**
+   * A piece was just loaded into the editor, whole: forget everything about
+   * the last one, and hold this one the way its readers get it.
+   */
+  reset(format: ReaderFormat): void;
   /** The sheet is on screen: measure where you are, which needs layout. */
   opened(): void;
+  /**
+   * The editor was just given the WHOLE piece again (a version's words put
+   * back). In the chapter view it is cut anew, staying on the chapter you
+   * were in if it still exists.
+   */
+  replaced(): void;
+  /** The whole piece as Markdown while a chapter is in the editor; null when the editor holds it all. */
+  body(): string | null;
+  /** The whole piece's text while a chapter is in the editor (for its length); null otherwise. */
+  wholeText(): string | null;
+  /**
+   * What is in the editor, as something that can be compared: the chapter's
+   * own record, or null for the whole piece. An answer that took a while (the
+   * proofreader) checks this has not changed before it marks anything.
+   */
+  page(): unknown;
+  /** Whether the piece could be held a chapter at a time — two top-level headings or more. */
+  canChapter(): boolean;
 }
 
 interface Deps {
@@ -82,6 +117,16 @@ interface Deps {
   editor: Editor;
   /** `#ws-scroll` — the document's own scroller, which the rail is sticky in. */
   scroller: HTMLElement;
+  /** The piece changed with no transaction to say so: a chapter moved, or a move was undone. */
+  onEdit: () => void;
+  /**
+   * The author switched view, which is how readers get the piece: write it.
+   * False if it could not be written — the view goes back, so the sheet never
+   * shows one format while readers get the other.
+   */
+  onFormat: (format: ReaderFormat) => Promise<boolean>;
+  /** Another chapter is in the editor: anything marked on the last one is stale. */
+  onTurn: () => void;
 }
 
 const BLOCK_NAMES: Record<string, string> = {
@@ -94,7 +139,7 @@ const BLOCK_NAMES: Record<string, string> = {
   horizontalRule: 'the divider',
 };
 
-export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): WritingOutline {
+export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFormat, onTurn }: Deps): WritingOutline {
   const $ = <T extends Element>(sel: string) => sheet.querySelector<T>(sel)!;
   const railEl = $<HTMLElement>('#ws-outline');
   const tree = $<HTMLOListElement>('[data-lf-tree]');
@@ -109,6 +154,8 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
   const docPanel = $<HTMLElement>('#ws-panel-doc');
   const startBtn = $<HTMLButtonElement>('[data-lf-start]');
   const titleField = $<HTMLInputElement>('#ws-panel-doc input[name="title"]');
+  const viewBox = $<HTMLElement>('[data-lf-view]');
+  const turn = $<HTMLElement>('[data-lf-turn]');
 
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   $<HTMLElement>('[data-lf-kbd]').textContent = mac ? '⌘F' : 'Ctrl F';
@@ -133,6 +180,19 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
   /** The depth Focus works at (`focusAt`): 0 the top level, 1 the one under it… */
   let focusLevel = 0;
 
+  /*
+    The chapter view (`editor-chapters.ts` has the design). `parts` is the
+    piece cut at its top-level headings; `active` is the one in the editor;
+    `cutTop` is the heading level the cut was made at. In the whole view,
+    `parts` is empty and the editor holds everything.
+  */
+  let view: 'whole' | 'chapter' = 'whole';
+  let parts: Part[] = [];
+  let active = 0;
+  let cutTop = 7;
+  /** The chapter moves ⌘Z can still take back (see `undoChapterMove`). */
+  const chapterMoves: { was: Part[]; part: Part; depth: number }[] = [];
+
   /**
    * Is the outline in front of you? Only on a wide enough window (the rail is
    * `display: none` below 64rem — the phone keeps the sheet it has), and only
@@ -155,7 +215,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
   }
   function refresh() {
     frame = 0;
-    entries = outlineOf(editor.state.doc);
+    entries = outlineAll();
     renderOutline(tree, entries);
     addGrips();
     /*
@@ -171,6 +231,10 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
     nameIt();
     allBtn.hidden = !entries.some((e) => e.kids);
     railEl.toggleAttribute('data-flat', allBtn.hidden);
+    // The switch only where there is a choice: two chapters or more — or in
+    // the chapter view already, which must always be able to leave.
+    viewBox.hidden = view === 'whole' && tops() < 2;
+    renderTurn();
     if (!jumping) current = whereReading();
     if (finding()) runFind(false);
     applyFocus();
@@ -181,7 +245,63 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
     const parents = entries.flatMap((e, i) => (e.kids ? [i] : []));
     allBtn.textContent = parents.length && parents.every(isOpen) ? 'Collapse all' : 'Expand all';
   }
-  const whereReading = () => entryAtScroll(editor, entries, scroller);
+
+  /** Top-level headings in the piece: its chapters. The opening is not one. */
+  const tops = () => entries.filter((e, k) => e.depth === 0 && !synthetic(k)).length;
+  const synthetic = (k: number) => entries[k]?.key.endsWith('|opening') ?? false;
+
+  /*
+    The outline in either view. In the chapter view it is still the WHOLE
+    piece's outline — that is how you move between chapters — so every
+    chapter not in the editor contributes its headings from its stashed
+    document, tagged with the chapter it lives in.
+  */
+  function outlineAll(): Entry[] {
+    if (view === 'whole') return outlineOf(editor.state.doc);
+    const out: Entry[] = [];
+    parts.forEach((p, k) => {
+      const own = outlineOf(k === active ? editor.state.doc : p.doc, cutTop, k);
+      const base = out.length;
+      if (p.opening) {
+        // The opening has no heading of its own to click, so it gets a row.
+        out.push({ depth: 0, text: 'Opening', pos: 0, parent: -1, kids: own.length > 0, key: `${k}|opening`, part: k });
+      }
+      const shift = out.length;
+      for (const e of own) out.push({ ...e, parent: e.parent >= 0 ? e.parent + shift : p.opening ? base : -1 });
+    });
+    return out;
+  }
+  /** The outline rows of the chapter in the editor: [from, to). */
+  function activeRange(): [number, number] {
+    if (view === 'whole') return [0, entries.length];
+    const a = entries.findIndex((e) => e.part === active);
+    if (a < 0) return [0, 0];
+    let b = a;
+    while (b < entries.length && entries[b].part === active) b++;
+    return [a, b];
+  }
+  /**
+   * Where you are reading. ⚠ IN THE CHAPTER VIEW, ONLY THE CHAPTER IN THE
+   * EDITOR IS MEASURED: the other chapters' rows carry positions in THEIR
+   * documents, and asking the editor's view for the node at one of those would
+   * return whatever unrelated block happens to sit there.
+   */
+  function whereReading(): number {
+    const [a, b] = activeRange();
+    const r = entryAtScroll(editor, entries.slice(a, b), scroller);
+    if (r >= 0) return a + r;
+    return view === 'chapter' && b > a ? a : -1; // above the chapter heading is still this chapter
+  }
+  /** Which outline row a document position in chapter `part` (-1: the whole piece) belongs to. */
+  function entryIn(part: number, pos: number): number {
+    const slice = entries.filter((e) => e.part === part);
+    const r = entryAt(slice, pos);
+    return r < 0 ? -1 : entries.indexOf(slice[r]);
+  }
+  /** The chapter in the editor, or -1 when it holds the whole piece — `Entry.part`'s terms. */
+  const here = () => (view === 'chapter' ? active : -1);
+  /** The outline of the document IN THE EDITOR — positions the editor can use. */
+  const ownOutline = () => outlineOf(editor.state.doc, view === 'chapter' ? cutTop : 7);
 
   /*
     ⚠ ON EVERY TRANSACTION THAT CHANGES THE DOCUMENT, NOT ON `update`. The
@@ -251,18 +371,206 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
     the top, then the caret to the start of the text — the order a row's jump
     uses, for the same reason (`jumpTo`). In Focus, what is in focus becomes
     whatever opens the piece. Its words are the title field's, live: retitle
-    the piece and the outline follows.
+    the piece and the outline follows. In the chapter view the beginning is
+    the first page: it turns there, as the reader's does.
   */
+  const workName = () => titleField.value.trim() || 'Untitled';
   function nameIt() {
-    startBtn.textContent = titleField.value.trim() || 'Untitled';
+    startBtn.textContent = workName();
   }
-  titleField.addEventListener('input', nameIt);
+  titleField.addEventListener('input', () => {
+    nameIt();
+    renderTurn(); // the opening's page-turn is named by the work
+  });
   startBtn.addEventListener('click', () => {
     hand.clear();
-    if (inFocus) focusOn(focusAt(outlineOf(editor.state.doc), 0, focusLevel));
+    if (view === 'chapter' && active !== 0) return openChapter(0);
+    if (inFocus) focusOn(focusAt(ownOutline(), 0, focusLevel));
     void moving(async () => {
       if (await glide(scroller, 0)) editor.chain().focus('start', { scrollIntoView: false }).run();
     });
+  });
+
+  // ── One chapter at a time ──────────────────────────────────────────────
+  const topIn = (el: Node | null) =>
+    el instanceof HTMLElement
+      ? el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+      : 0;
+  /**
+   * A chapter's name on the page-turn at its foot. The opening is named by the
+   * WORK, as the reader's Previous names it — "Opening" is a word the author
+   * never wrote (plan 47's loose-ends review).
+   */
+  const titleOf = (p: Part | undefined) =>
+    !p ? '' : p.opening ? workName() : p.doc.firstChild?.textContent.trim() || 'Untitled';
+
+  function load(k: number) {
+    active = k;
+    const p = parts[k];
+    editor.view.updateState(p.state ?? freshState(editor, p.doc));
+    // A focus is a position in the chapter you left; in the new one, the
+    // chapter itself is in focus (or its opening) until you step elsewhere.
+    if (inFocus) inFocus = focusAt(ownOutline(), 0, focusLevel);
+    scroller.scrollTop = 0;
+    if (finding()) runFind(false); // the matches painted belong to the page you left
+    onTurn();
+    refresh();
+  }
+  /**
+   * Put the editor's chapter back into the piece. False when it stopped being
+   * exactly one chapter (see `turnTo`) — the caller must re-cut first.
+   */
+  function stash(): boolean {
+    parts[active].doc = editor.state.doc;
+    parts[active].state = editor.state;
+    return topLevel(parts.map((p) => p.doc)) === cutTop && !reshaped(editor.state.doc, parts[active].opening, cutTop);
+  }
+  /**
+   * Put chapter `k` in the editor. Returns false when the piece had to be cut
+   * again first — the outline the caller was acting on is then stale.
+   *
+   * ⚠ THE CHAPTER YOU LEAVE MAY NO LONGER BE ONE CHAPTER. Type a new top-level
+   * heading in the middle of it and it is two; delete its heading and it
+   * belongs to the one before; change the top level and every cut moves. Then
+   * the whole piece is joined and cut again, and the chapter you asked for is
+   * found by its first block (the same node object survives a join and a
+   * cut). That re-cut drops every chapter's undo history, which is the honest
+   * price of the structure changing under it — and rare.
+   */
+  function turnTo(k: number): boolean {
+    if (stash()) {
+      load(k);
+      return true;
+    }
+    const top = topLevel(parts.map((p) => p.doc));
+    const anchor = parts[k]?.doc.firstChild;
+    parts = split(join(parts), top);
+    cutTop = top;
+    chapterMoves.length = 0; // they name chapters that no longer exist as such
+    load(
+      Math.max(
+        0,
+        parts.findIndex((p) => p.doc.firstChild === anchor),
+      ),
+    );
+    return false;
+  }
+  /** Turn the page: the chapter from its top, caret at its start. */
+  function openChapter(k: number) {
+    hand.clear();
+    turnTo(k);
+    editor.chain().focus(1, { scrollIntoView: false }).run();
+    current = whereReading();
+    paint(true);
+  }
+  /** Cut the whole piece in the editor into chapters, and put chapter `k` in it. */
+  function cut(k: (parts: Part[]) => number) {
+    chapterMoves.length = 0;
+    const doc = editor.state.doc;
+    cutTop = topLevel([doc]);
+    parts = split(doc, cutTop);
+    view = 'chapter';
+    load(k(parts));
+  }
+  /*
+    ⚠ SWITCHING VIEW KEEPS YOUR PLACE. The sentence at the top of the screen
+    before the switch is at the top after it, in both directions — measured as
+    "how far into the chapter you had scrolled", which is the same number in
+    both views because the chapter is laid out identically in each.
+  */
+  function enterChapters() {
+    unfocus();
+    const at = posAtReadingLine(editor, scroller);
+    let kStart = 0;
+    let into = 0;
+    cut((ps) => {
+      let k = 0;
+      let start = 0;
+      ps.forEach((p, j) => {
+        if (at >= start) {
+          k = j;
+          kStart = start;
+        }
+        start += p.doc.content.size;
+      });
+      into = scroller.scrollTop - topIn(editor.view.nodeDOM(kStart));
+      return k;
+    });
+    scroller.scrollTop = topIn(editor.view.nodeDOM(0)) + into;
+    current = whereReading();
+    paint();
+  }
+  function enterWhole() {
+    unfocus();
+    chapterMoves.length = 0;
+    parts[active].doc = editor.state.doc;
+    const into = scroller.scrollTop - topIn(editor.view.nodeDOM(0));
+    const start = parts.slice(0, active).reduce((sum, p) => sum + p.doc.content.size, 0);
+    const whole = join(parts);
+    view = 'whole';
+    parts = [];
+    /*
+      ⚠ A FRESH HISTORY, NOT THE CHAPTER'S. The whole piece is a new document
+      to the editor, and a chapter's undo steps carry positions in the
+      chapter. What ⌘Z could reach in the chapter view, it cannot here — the
+      same as opening the piece afresh.
+    */
+    editor.view.updateState(freshState(editor, whole));
+    onTurn();
+    refresh();
+    scroller.scrollTop = topIn(editor.view.nodeDOM(start)) + into;
+    current = whereReading();
+    paint();
+  }
+  /*
+    ⚠ ONE SETTING, PER PIECE: HOW YOU WRITE IT IS HOW READERS GET IT.
+    Michael, 2026-12-05: *"I think it should be one and the same, so as to not
+    confuse the implementation and also because I dont see any practical case
+    where if I select one way for the reader, I wouldnt want to work on it in
+    the same way."* So Whole piece here means readers get one page, and One
+    chapter at a time means they get a chapter per page. It is written the
+    moment you switch, like the music link — not with the words, so a
+    published piece changes format without a Save changes.
+
+    ⚠ IF IT CANNOT BE WRITTEN, THE VIEW GOES BACK. The switch is the setting:
+    a sheet showing chapters while readers still get one page would make it a
+    view switch that sometimes also publishes, which is the confusion the one
+    setting exists to prevent.
+  */
+  function pressed() {
+    viewBox
+      .querySelectorAll<HTMLButtonElement>('[data-view]')
+      .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+  }
+  let switching = false;
+  viewBox.addEventListener('click', async (e) => {
+    const b = (e.target as Element).closest<HTMLButtonElement>('[data-view]');
+    if (!b || b.dataset.view === view || switching) return;
+    const to = b.dataset.view === 'chapter' ? 'chapter' : 'whole';
+    switching = true;
+    if (to === 'chapter') enterChapters();
+    else enterWhole();
+    pressed();
+    const ok = await onFormat(to === 'chapter' ? 'chapters' : 'whole');
+    if (!ok && view === to) {
+      if (to === 'chapter') enterWhole();
+      else enterChapters();
+      pressed();
+    }
+    switching = false;
+  });
+  function renderTurn() {
+    turn.hidden = view !== 'chapter';
+    if (turn.hidden) return;
+    const [prev, next] = turn.querySelectorAll<HTMLButtonElement>('[data-lf-turn-to]');
+    prev.hidden = active === 0;
+    next.hidden = active >= parts.length - 1;
+    prev.querySelector('[data-lf-turn-title]')!.textContent = titleOf(parts[active - 1]);
+    next.querySelector('[data-lf-turn-title]')!.textContent = titleOf(parts[active + 1]);
+  }
+  turn.addEventListener('click', (e) => {
+    const b = (e.target as Element).closest<HTMLButtonElement>('[data-lf-turn-to]');
+    if (b) openChapter(active + (b.dataset.lfTurnTo === 'next' ? 1 : -1));
   });
 
   // ── Which section are you in: where you are READING, not the caret ───────
@@ -291,17 +599,35 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
     knowing where you asked to go. Released when the jump ends.
   */
   async function go(i: number) {
-    const e = entries[i];
+    let e = entries[i];
     if (!e) return;
     hand.clear(); // a jump ends every peek
+    if (view === 'chapter' && e.part !== active) {
+      // Another chapter: turn to it. Its heading IS the top of the page, so a
+      // click on the chapter itself ends there; a section inside it is jumped
+      // to once the chapter is in the editor — unless the piece had to be
+      // re-cut on the way, when the row clicked may no longer exist.
+      const first = entries.findIndex((x) => x.part === e.part);
+      const key = e.key;
+      const clean = turnTo(e.part);
+      i = entries.findIndex((x) => x.key === key);
+      if (i === first || !clean || i < 0) {
+        editor.chain().focus(1, { scrollIntoView: false }).run();
+        current = whereReading();
+        paint(true);
+        return;
+      }
+      e = entries[i];
+    }
     current = i;
+    const target = e;
     // In focus, the row you click is the section in focus — at its own level,
     // so clicking a top-level section widens to it and an H4 narrows to it.
     if (inFocus) {
-      focusLevel = e.depth;
-      focusOn({ pos: e.pos, depth: e.depth });
+      focusLevel = synthetic(i) ? 0 : e.depth;
+      focusOn(synthetic(i) ? { pos: 0, depth: -1 } : { pos: e.pos, depth: e.depth });
     }
-    await moving(() => jumpTo(editor, e, scroller));
+    await moving(() => jumpTo(editor, target, scroller));
   }
   /*
     ⚠ ONLY THE NEWEST JUMP RELEASES THE PIN. Click one section, then another
@@ -339,7 +665,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
     no learning.
   */
   const finding = () => find.value.trim().length >= MIN_SEARCH;
-  const sectionOfMatch = (m: Match) => entryAt(entries, m.from);
+  const sectionOfMatch = (m: Match) => entryIn(m.part, m.from);
 
   function runFind(fresh: boolean) {
     if (!finding()) {
@@ -350,7 +676,12 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
       clearMatches();
       return;
     }
-    matches = findAll(editor.state.doc, find.value);
+    // The whole piece, always — in the chapter view, every chapter's stashed
+    // document as well as the one in the editor.
+    matches =
+      view === 'whole'
+        ? findAll(editor.state.doc, find.value)
+        : parts.flatMap((p, k) => findAll(k === active ? editor.state.doc : p.doc, find.value, k));
     if (fresh) hit = -1;
     else hit = Math.min(hit, matches.length - 1);
     railEl.dataset.mode = 'find';
@@ -359,7 +690,9 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
     markHit();
   }
   function markHit() {
-    paintMatches(editor.view, matches, hit);
+    // Only the chapter in the editor can be painted; the rest are listed.
+    const shown = view === 'whole' ? matches : matches.filter((m) => m.part === active);
+    paintMatches(editor.view, shown, hit >= 0 ? shown.indexOf(matches[hit]) : -1);
     hitsBox.querySelectorAll('.lf-hit[data-active]').forEach((b) => b.removeAttribute('data-active'));
     const row = hitsBox.querySelector<HTMLElement>(`.lf-hit[data-n="${hit}"]`);
     if (row) {
@@ -369,19 +702,28 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
     if (hit >= 0) hitsCount.textContent = `${(hit + 1).toLocaleString()} of ${matches.length.toLocaleString()}`;
   }
   async function goHit(n: number, select: boolean) {
-    const m = matches[n];
+    let m = matches[n];
     if (!m) return;
     hand.clear();
+    if (m.part !== here()) {
+      // In another chapter: turn to it first. `load` runs the search again
+      // over the new arrangement; unless the piece had to be re-cut, the match
+      // is at the same place in the list.
+      if (!turnTo(m.part)) return;
+      m = matches[n];
+      if (!m) return;
+    }
     // A match folded out of sight: its section comes into focus first, or
     // there is nothing on screen to scroll to.
-    if (inFocus && !inRange(m.from)) focusOn(focusAt(outlineOf(editor.state.doc), m.from, focusLevel));
+    if (inFocus && !inRange(m.from)) focusOn(focusAt(ownOutline(), m.from, focusLevel));
     hit = n;
     markHit();
-    await moving(() => jumpToMatch(editor, m, scroller, select));
+    const target = m;
+    await moving(() => jumpToMatch(editor, target, scroller, select));
   }
   function step(dir: 1 | -1) {
     if (!matches.length) return;
-    const from = matchFrom(matches, posAtReadingLine(editor, scroller));
+    const from = matchFrom(matches, posAtReadingLine(editor, scroller), here());
     const n = hit < 0 ? (dir === 1 ? from : from - 1) : hit + dir;
     void goHit((n + matches.length) % matches.length, false);
   }
@@ -492,11 +834,48 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
 
   // ── Moving a section ─────────────────────────────────────────────────────
   const docSize = () => editor.state.doc.content.size;
-  const never = () => false;
-  const slotsOf = (k: number) => slotsFor(entries, k, docSize(), never, false);
+  /** A chapter's own row in the chapter view: it moves among chapters, as a chapter. */
+  const isChapterRow = (k: number) => view === 'chapter' && entries[k]?.depth === 0 && !synthetic(k);
+  /**
+   * Which rows can be picked up.
+   *
+   * ⚠ IN THE CHAPTER VIEW: CHAPTERS, AND THE SECTIONS OF THE CHAPTER IN FRONT
+   * OF YOU — never a section of a chapter you can't see, nor a section across
+   * into another chapter. Those live in stashed documents with undo histories
+   * of their own, so such a move would be an edit in two histories at once,
+   * and ⌘Z could only ever take back half of it: the section gone from one
+   * chapter and still in the other. Whole piece moves anything anywhere, as
+   * one step — it is the view for rearranging a book across chapters.
+   */
+  function canMove(k: number): boolean {
+    const e = entries[k];
+    if (!e || synthetic(k)) return false;
+    return view === 'whole' || e.part === active || isChapterRow(k);
+  }
+  /**
+   * Where chapter row `k` may go: in front of another chapter, or last. Never
+   * in front of the opening — whatever comes before the first chapter is the
+   * piece's first page by definition, not a chapter that can trade places.
+   * `pos` is a place in `parts`.
+   */
+  function chapterSlots(k: number): Slot[] {
+    const from = entries[k].part;
+    const out: Slot[] = [];
+    entries.forEach((x, j) => {
+      if (isChapterRow(j) && x.part !== from && x.part !== from + 1) out.push({ pos: x.part, before: j });
+    });
+    if (from !== parts.length - 1) out.push({ pos: parts.length, before: -1 });
+    return out;
+  }
+  const slotsOf = (k: number) =>
+    isChapterRow(k) ? chapterSlots(k) : slotsFor(entries, k, docSize(), synthetic, view === 'chapter');
+  /** Row `k`'s extent in the terms its slots use: a run of chapters, or of the document. */
+  const spanOf = (k: number): [number, number] =>
+    isChapterRow(k) ? [entries[k].part, entries[k].part + 1] : sectionSpan(entries, k, docSize());
 
   function addGrips() {
     tree.querySelectorAll<HTMLElement>('.lf-row').forEach((row) => {
+      if (!canMove(Number(row.dataset.i))) return;
       row.draggable = true;
       const g = document.createElement('span');
       g.className = 'lf-grip';
@@ -533,6 +912,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
    */
   function moveRow(k: number, slot: Slot, from: 'text' | 'rail') {
     const e = entries[k];
+    if (isChapterRow(k)) return moveChapter(e.part, slot.pos, from);
     const [a, b] = sectionSpan(entries, k, docSize());
     const was = editor.view.nodeDOM(a);
     const y0 = was instanceof HTMLElement ? was.getBoundingClientRect().top : 0;
@@ -542,13 +922,13 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
     // of the focus brings the focus with it — the page follows what you
     // moved, and in focus, only what is in focus can be followed.
     if (inFocus && focusInside >= 0) inFocus = { ...inFocus, pos: at + focusInside };
-    else if (inFocus && !inRange(at)) inFocus = focusAt(outlineOf(editor.state.doc), at, focusLevel);
+    else if (inFocus && !inRange(at)) inFocus = focusAt(ownOutline(), at, focusLevel);
     flush();
     announce(`Moved “${e.text}”`);
     if (from === 'text') return holdAt(at, y0);
     const el = editor.view.nodeDOM(at);
     if (!(el instanceof HTMLElement)) return;
-    const i = entries.findIndex((x) => x.pos === at);
+    const i = entries.findIndex((x, j) => x.part === e.part && x.pos === at && !synthetic(j));
     if (i < 0) return;
     current = i;
     void moving(async () => {
@@ -557,24 +937,94 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
     tree.querySelector<HTMLElement>(`.lf-item[data-i="${i}"]`)?.focus({ preventScroll: true });
   }
 
+  /**
+   * A chapter moves as a chapter: the piece's order changes, and every chapter
+   * keeps its own document and its own undo history. The text in the editor
+   * does not change at all — what you see move is the outline and the
+   * Previous / Next at the foot — so there is no transaction for the sheet to
+   * hear, and it is told (`onEdit`).
+   */
+  function moveChapter(k: number, before: number, from: 'text' | 'rail') {
+    if (!stash()) {
+      // The chapter in the editor has just become two (or none): the piece is
+      // re-cut, and the row you moved may not be the chapter it was.
+      turnTo(active);
+      announce('The chapters changed as you moved — try again');
+      return;
+    }
+    const keep = parts[active];
+    const moved = parts[k];
+    chapterMoves.push({ was: parts, part: keep, depth: undoDepth(editor.state) });
+    parts = reorder(parts, k, before);
+    active = parts.indexOf(keep);
+    refresh();
+    onEdit();
+    announce(`Moved “${titleOf(moved)}”`);
+    if (from === 'text') return;
+    const i = entries.findIndex((x, j) => isChapterRow(j) && x.part === parts.indexOf(moved));
+    tree.querySelector<HTMLElement>(`.lf-item[data-i="${i}"]`)?.focus({ preventScroll: true });
+  }
+
   /*
-    ⌘Z FROM THE OUTLINE. After a drag or Alt+↑/↓ on a row, focus is on the
-    row — and ⌘Z there reached nothing, so the move you had just made could
-    not be taken back from where you made it. The editor's own history has the
-    move as one step (`moveSection`), so this only has to hand the key to it.
-    Inside the rail only: everywhere else in the sheet ⌘Z already belongs to
-    something (the text, the title field, the find field).
+    ⌘Z FOR A CHAPTER MOVE. No chapter's history holds it, so the piece keeps
+    its own short list: the order before each move, the chapter that was in
+    the editor, and how deep that chapter's undo history was at the time. ⌘Z
+    takes the move back only when that history is at that depth again — so
+    undo still runs strictly backwards: type after moving a chapter, and ⌘Z
+    takes the typing first, then the move. Turn to another chapter and ⌘Z
+    there is that chapter's; come back, and the move is next again.
   */
-  railEl.addEventListener('keydown', (e) => {
-    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
-    const key = e.key.toLowerCase();
-    const undo = key === 'z' && !e.shiftKey;
-    const redo = (key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey && !mac);
-    if ((!undo && !redo) || (e.target as Element).closest('input')) return;
-    e.preventDefault();
-    if (undo) editor.commands.undo();
-    else editor.commands.redo();
-  });
+  function undoChapterMove(): boolean {
+    const u = chapterMoves[chapterMoves.length - 1];
+    if (view !== 'chapter' || !u || parts[active] !== u.part || undoDepth(editor.state) !== u.depth) return false;
+    chapterMoves.pop();
+    stash();
+    parts = u.was;
+    active = parts.indexOf(u.part);
+    refresh();
+    onEdit();
+    announce('Move undone');
+    return true;
+  }
+  /*
+    ⌘Z FROM THE OUTLINE, AND FOR A CHAPTER MOVE FROM ANYWHERE. After a drag or
+    Alt+↑/↓ on a row, focus is on the row — and ⌘Z there reached nothing, so
+    the move you had just made could not be taken back from where you made it.
+    A section move is one step in the editor's own history (`moveSection`), so
+    on the rail this only has to hand the key to it; a chapter move is in no
+    history (`undoChapterMove`), so it is taken first, in the capture phase,
+    before the editor's keymap can spend the key on a history that does not
+    hold it. Fields keep their own ⌘Z (the title, the find field).
+  */
+  sheet.addEventListener(
+    'keydown',
+    (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      const undo = key === 'z' && !e.shiftKey;
+      const redo = (key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey && !mac);
+      const t = e.target as Element;
+      if ((!undo && !redo) || t.closest('input, textarea, select')) return;
+      if (undo && undoChapterMove()) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (!railEl.contains(t)) return;
+      e.preventDefault();
+      if (undo) editor.commands.undo();
+      else editor.commands.redo();
+    },
+    true,
+  );
+  // The toolbar's own Undo button, too.
+  sheet.addEventListener(
+    'click',
+    (e) => {
+      if ((e.target as Element).closest('[data-cmd="undo"]') && undoChapterMove()) e.stopPropagation();
+    },
+    true,
+  );
 
   /** Put the block now at `at` back where it was on screen (`y0`): you are holding it. */
   function holdAt(at: number, y0: number) {
@@ -599,7 +1049,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
     ever written in on a Mac, ⌥⇧↑ is the candidate.
   */
   function stepRow(k: number, up: boolean, from: 'text' | 'rail') {
-    const [a, b] = sectionSpan(entries, k, docSize());
+    const [a, b] = spanOf(k);
     const s = stepSlot(slotsOf(k), a, b, up);
     if (s) moveRow(k, s, from);
     else announce(up ? 'Already first' : 'Already last');
@@ -609,7 +1059,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
   tree.addEventListener('keydown', (e) => {
     if (!altArrow(e)) return;
     const k = Number((e.target as Element).closest<HTMLElement>('.lf-item')?.dataset.i ?? -1);
-    if (!entries[k]) return;
+    if (!canMove(k)) return;
     e.preventDefault();
     flush();
     stepRow(k, e.key === 'ArrowUp', 'rail');
@@ -641,7 +1091,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
         // A heading: its section.
         flush();
         const at = selection.$from.before(1);
-        const k = entries.findIndex((x) => x.pos === at);
+        const k = entries.findIndex((x, j) => x.part === here() && x.pos === at && !synthetic(j));
         if (k < 0) return; // an empty heading is not in the outline
         e.preventDefault();
         e.stopPropagation();
@@ -652,7 +1102,9 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
       if (blocks.some((b) => b.type.name === 'heading')) return;
       e.preventDefault();
       e.stopPropagation();
-      const m = blockMove(doc, first, last, up, false);
+      // In a chapter, never above its own heading: that would carry the block
+      // into the chapter before.
+      const m = blockMove(doc, first, last, up, view === 'chapter' && !parts[active]?.opening);
       if (!m) return announce(up ? 'Already first' : 'Already last');
       const was = editor.view.nodeDOM(m.from);
       const y0 = was instanceof HTMLElement ? was.getBoundingClientRect().top : 0;
@@ -674,17 +1126,24 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
   const rowEl = (k: number) => tree.querySelector<HTMLElement>(`.lf-row[data-i="${k}"]`);
   /** The rows a dragged row carries: itself and everything under it. */
   function carried(k: number): number[] {
+    if (isChapterRow(k)) return entries.flatMap((x, j) => (x.part === entries[k].part ? [j] : []));
     const out = [k];
-    for (let j = k + 1; j < entries.length && entries[j].depth > entries[k].depth; j++) out.push(j);
+    for (let j = k + 1; j < entries.length; j++) {
+      if (entries[j].part !== entries[k].part || entries[j].depth <= entries[k].depth) break;
+      out.push(j);
+    }
     return out;
   }
-  /** Where slot `s` is drawn: atop the row it goes in front of, or under the last row showing. */
+  /** Where slot `s` is drawn: atop the row it goes in front of, or under the last row it may follow. */
   function slotY(s: Slot): number | null {
     if (s.before >= 0) {
       const r = rowEl(s.before);
       return r && !r.hidden ? r.getBoundingClientRect().top : null;
     }
-    const rows = tree.querySelectorAll<HTMLElement>('.lf-row:not([hidden])');
+    const part = entries[dragK].part;
+    const rows = [...tree.querySelectorAll<HTMLElement>('.lf-row:not([hidden])')].filter(
+      (r) => view === 'whole' || isChapterRow(dragK) || entries[Number(r.dataset.i)]?.part === part,
+    );
     return rows.length ? rows[rows.length - 1].getBoundingClientRect().bottom : null;
   }
   function endDrag() {
@@ -697,7 +1156,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
   }
   tree.addEventListener('dragstart', (e) => {
     const k = Number((e.target as Element).closest<HTMLElement>('.lf-row')?.dataset.i ?? -1);
-    if (!entries[k] || !e.dataTransfer) return e.preventDefault();
+    if (!canMove(k) || !e.dataTransfer) return e.preventDefault();
     flush();
     dragK = k;
     dragSlots = slotsOf(k);
@@ -707,7 +1166,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
     // text by mistake, a text payload would be typed into the piece.
     e.dataTransfer.setData('application/x-lf-section', String(k));
     for (const j of carried(k)) rowEl(j)?.classList.add('is-dragging');
-    dropLine.style.setProperty('--depth', String(entries[k].depth));
+    dropLine.style.setProperty('--depth', String(isChapterRow(k) ? 0 : entries[k].depth));
   });
   railBody.addEventListener('dragover', (e) => {
     if (dragK < 0) return;
@@ -793,7 +1252,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
   sheet.append(focusStyle);
   page.cleanup(() => focusStyle.remove());
   function range(): [number, number] | null {
-    return inFocus ? focusRange(outlineOf(editor.state.doc), inFocus, docSize()) : null;
+    return inFocus ? focusRange(ownOutline(), inFocus, docSize()) : null;
   }
   function inRange(pos: number): boolean {
     const r = range();
@@ -817,7 +1276,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
       focusStyle.textContent = '';
       return;
     }
-    const own = outlineOf(editor.state.doc);
+    const own = ownOutline();
     let r = focusRange(own, inFocus, docSize());
     if (!r) {
       // The heading it was kept by is gone — deleted, or carried off by an
@@ -840,9 +1299,12 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
   }
   focusBtn.addEventListener('click', () => {
     if (inFocus) return unfocus();
-    // Where you are looking — the reading line — at the top level.
-    focusLevel = 0;
-    focusOn(focusAt(outlineOf(editor.state.doc), posAtReadingLine(editor, scroller), focusLevel));
+    // Where you are looking — the reading line — at the top level of what the
+    // editor holds: the whole piece → a chapter (or a section of the
+    // manifesto); one chapter → a section inside it, because focusing the
+    // chapter in front of you would fold nothing.
+    focusLevel = view === 'chapter' ? 1 : 0;
+    focusOn(focusAt(ownOutline(), posAtReadingLine(editor, scroller), focusLevel));
   });
   // ⚠ ON EVERY EDIT, NOT A FRAME LATER. The fold is counted in blocks, so a
   // new paragraph shifts the count by one — and for the frame a refresh
@@ -858,7 +1320,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
   // the level, though the caret never left the section.
   editor.on('selectionUpdate', () => {
     if (!inFocus || !editor.isFocused) return;
-    const f = focusAt(outlineOf(editor.state.doc), editor.state.selection.head, focusLevel);
+    const f = focusAt(ownOutline(), editor.state.selection.head, focusLevel);
     if (f.pos !== inFocus.pos || f.depth !== inFocus.depth) focusOn(f);
   });
 
@@ -881,8 +1343,12 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
     clearMatches();
   });
 
+  const serializer = () =>
+    (editor.storage as unknown as { markdown: { serializer: { serialize: (n: unknown) => string } } }).markdown
+      .serializer;
+
   return {
-    reset() {
+    reset(format) {
       hand.clear();
       expandAll = false;
       // A focus is a position in the piece you left; drop it without
@@ -893,11 +1359,45 @@ export function wireWritingOutline({ page, sheet, editor, scroller }: Deps): Wri
       say.textContent = '';
       endDrag();
       clearFind();
+      cancelAnimationFrame(frame);
+      view = 'whole';
+      parts = [];
+      chapterMoves.length = 0;
+      /*
+        ⚠ A PIECE READ A CHAPTER AT A TIME OPENS ON ITS FIRST PAGE, whatever
+        its headings are now. Even with fewer than two chapters it is held in
+        the chapter view (one page, the whole piece on it), so the switch shows
+        what readers get rather than falling back to Whole while the piece's
+        setting still says chapters.
+      */
+      if (format === 'chapters') cut(() => 0);
       // Synchronously, before the sheet opens: `data-outline` decides how wide
       // it opens, and a piece with headings should arrive wide rather than
       // widen in front of you.
-      cancelAnimationFrame(frame);
-      refresh();
+      else refresh();
+      pressed();
+    },
+    replaced() {
+      if (view !== 'chapter') return;
+      const k = active;
+      unfocus();
+      clearFind();
+      cut((ps) => Math.min(k, ps.length - 1));
+    },
+    body() {
+      if (view !== 'chapter') return null;
+      parts[active].doc = editor.state.doc;
+      return serializer().serialize(join(parts));
+    },
+    wholeText() {
+      if (view !== 'chapter') return null;
+      return parts.map((p, k) => textOf(k === active ? editor.state.doc : p.doc)).join('\n\n');
+    },
+    page() {
+      return view === 'chapter' ? parts[active] : null;
+    },
+    canChapter() {
+      return view === 'chapter' ? parts.length > 1 : tops() >= 2;
     },
     opened() {
       /*

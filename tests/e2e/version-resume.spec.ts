@@ -72,6 +72,7 @@ async function openVersions(page: Page, { pendingRewrite = true } = {}) {
   ];
   const seen = await stubActions(page, {
     'fragments.get': (): FragmentGet => ({
+      readerFormat: 'whole',
       id: FRAGMENT,
       type: 'writing',
       title: 'A published piece',

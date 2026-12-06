@@ -501,7 +501,7 @@ export const fragments = {
       const { data, error } = await ctx.locals.supabase
         .from('fragments')
         .select(
-          `id, type, title, slug, excerpt, body, status, occurred_at, updated_at, fragment_subjects(subjects(name)), fragment_constellations(constellation_id), music_url`,
+          `id, type, title, slug, excerpt, body, status, occurred_at, updated_at, fragment_subjects(subjects(name)), fragment_constellations(constellation_id), music_url, reader_format`,
         )
         .eq('id', id)
         .maybeSingle();
@@ -523,6 +523,9 @@ export const fragments = {
         // gives a reader.
         music: data.music_url ? { url: data.music_url, embed: embedOf(data.music_url) } : null,
         constellationIds: (data.fragment_constellations ?? []).map((l) => l.constellation_id),
+        // How readers get it, which is also the view the sheet opens it in —
+        // one setting (`readerFormat.set`).
+        readerFormat: data.reader_format === 'chapters' ? ('chapters' as const) : ('whole' as const),
         id: data.id,
         type: data.type,
         title: data.title ?? '',
@@ -903,6 +906,43 @@ export const music = {
       if (error) throw fail(error.message);
       if (!data) throw fail('That piece no longer exists.', 'NOT_FOUND');
       return { url: stored, embed: stored ? embedOf(stored) : null };
+    },
+  }),
+};
+
+/**
+ * How readers get a long piece — whole, or a chapter per page — which is also
+ * the view the writing sheet holds it in: ONE setting (docs/plans/47, Michael
+ * 2026-12-05: *"I dont see any practical case where if I select one way for
+ * the reader, I wouldnt want to work on it in the same way"*).
+ */
+export const readerFormat = {
+  /**
+   * Applies IMMEDIATELY, like the music link and for the same reasons: it is
+   * not a word of the piece, so it does not ride `saveWriting`'s
+   * compare-and-set, and a published piece changes format without a "Save
+   * changes". The `fragments_set_updated_at` trigger skips a write that
+   * changes only this column, so the sheet's concurrency token stays good and
+   * the piece is not stamped "Updated" for a change of layout.
+   *
+   * ⚠ A PUBLISHED PIECE CHANGES FOR READERS THE MOMENT THIS LANDS — the whole
+   * point of one setting. Its chapter URLs keep working either way (plan 47 D5).
+   */
+  set: defineAction({
+    input: z.object({ fragment_id: z.uuid(), format: z.enum(['whole', 'chapters']) }),
+    handler: async ({ fragment_id, format }, ctx) => {
+      requireAdmin(ctx);
+      // `.eq('type', 'writing')`, as `fragments_reader_format_is_writing` says.
+      const { data, error } = await ctx.locals.supabase
+        .from('fragments')
+        .update({ reader_format: format })
+        .eq('id', fragment_id)
+        .eq('type', 'writing')
+        .select('id')
+        .maybeSingle();
+      if (error) throw fail(error.message);
+      if (!data) throw fail('That piece no longer exists.', 'NOT_FOUND');
+      return { format };
     },
   }),
 };

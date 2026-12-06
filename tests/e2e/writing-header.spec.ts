@@ -33,6 +33,7 @@ const LIVE_BODY = 'The published text, as readers see it.';
 async function openPublished(page: Page) {
   const seen = await stubActions(page, {
     'fragments.get': (): FragmentGet => ({
+      readerFormat: 'whole',
       id: FRAGMENT,
       type: 'writing',
       title: 'A published piece',

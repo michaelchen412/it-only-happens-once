@@ -281,6 +281,79 @@
   display: none;
 }
 
+/* ── One chapter at a time ───────────────────────────────────────────────── */
+/* The view switch: two small icons beside the word "Outline". */
+.lf-view {
+  display: inline-flex;
+  gap: 1px;
+  padding: 1px;
+  border-radius: var(--radius-field);
+  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}
+.lf-view[hidden],
+.lf-rail[data-mode='find'] .lf-view {
+  display: none;
+}
+.lf-view button {
+  display: grid;
+  place-items: center;
+  width: 1.45rem;
+  height: 1.3rem;
+  border-radius: calc(var(--radius-field) - 1px);
+  font-size: 0.85rem;
+  color: var(--text-whisper);
+}
+.lf-view button:hover {
+  color: var(--color-base-content);
+}
+.lf-view button[aria-pressed='true'] {
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+}
+.lf-turn {
+  display: flex;
+  gap: 1rem;
+  margin-top: 4rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-base-300);
+  font-family: var(--font-sans);
+}
+.lf-turn[hidden] {
+  display: none;
+}
+.lf-turn-btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-box);
+  text-align: left;
+}
+.lf-turn-btn[hidden] {
+  visibility: hidden;
+  display: flex;
+}
+.lf-turn-next {
+  text-align: right;
+  align-items: flex-end;
+}
+.lf-turn-btn:hover {
+  background: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+}
+.lf-turn-dir {
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-whisper);
+}
+.lf-turn-title {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--color-base-content);
+}
+
 /* ── Landing ──────────────────────────────────────────────────────────────── */
 #wsheet #ws-editor .tiptap-doc > * {
   /* 3.5rem, not 1.5: the caret placed at the end of a jump must already clear

@@ -1,4 +1,8 @@
-// The long-form lab's chapter view (docs/plans/47 · step 4, B1). Client-side.
+// A long piece held a chapter at a time in the writing sheet (docs/plans/47 ·
+// phase B; settled on the lab's bench). Client-side. The SERVER's answer to
+// "what are this piece's chapters" is `lib/book.ts`, over Markdown; this is
+// the same cut over a ProseMirror document — both cut at the shallowest
+// heading level used, so the editor's chapter 3 is the reader's.
 //
 // ── THE DECISION THIS SERVES ──────────────────────────────────────────────────
 //
@@ -23,7 +27,8 @@
 // front of you. It also means the editor is a chapter long, never a book long.
 //
 // Nothing here writes anywhere: the pieces are joined back into one document
-// only in memory, for "Whole piece" and for Copy as Markdown.
+// in memory, and the sheet serializes THAT for every save — a book is saved
+// whole, always, whichever chapter is in the editor.
 
 import { EditorState } from '@tiptap/pm/state';
 import type { Node as PMNode } from '@tiptap/pm/model';
