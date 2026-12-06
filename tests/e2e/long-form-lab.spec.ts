@@ -675,6 +675,39 @@ test.describe('the long-form lab', () => {
     });
   });
 
+  test('after a link, the caret is back in the text — the shipped link dialog (`closeToEditor`)', async ({ page }) => {
+    // Every editor's link dialog, mounted here because this bench cannot save.
+    // It used to hand focus back to the 🔗 button, so the next space pressed
+    // it and opened the dialog again.
+    const sheet = await open(page, '?piece=blank');
+    const doc = sheet.locator('#ws-editor .tiptap-doc');
+    await doc.click();
+    await page.keyboard.type('Read this');
+    await page.keyboard.press('Shift+Home');
+    // ProseMirror reads a keyboard selection on the next `selectionchange`; a
+    // click on the toolbar in the same few milliseconds (faster than any hand)
+    // would link an empty selection.
+    await expect
+      .poll(() =>
+        doc.evaluate(
+          (el) =>
+            (el as HTMLElement & { editor: { state: { selection: { empty: boolean } } } }).editor.state.selection.empty,
+        ),
+      )
+      .toBe(false);
+    await sheet.locator('#ws-toolbar [data-cmd="link"]').click();
+    const dialog = page.locator('#lf-link-dialog');
+    await dialog.locator('.link-url').fill('https://example.com');
+    await page.keyboard.press('Enter');
+    await expect(dialog).not.toHaveAttribute('open', '');
+    await expect(doc).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' now.');
+    await expect(doc.locator('p')).toHaveText('Read this now.');
+    await expect(doc.locator('a[href="https://example.com"]')).toHaveText(/^Read this/);
+    await expect(dialog).not.toHaveAttribute('open', '');
+  });
+
   test('a heading typed into a blank piece brings the column in', async ({ page }) => {
     const sheet = await open(page, '?piece=blank');
     await expect(sheet.locator('.lf-rail')).toBeHidden();

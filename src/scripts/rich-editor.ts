@@ -140,6 +140,41 @@ async function insertImages(editor: Editor, files: File[], img: ImageSupport) {
   }
 }
 
+/**
+ * Close a dialog that edits `editor`, and give the caret back — once the
+ * dialog has really shut.
+ *
+ * ⚠ FOCUSING THE EDITOR ON THE LINE AFTER THE CLOSE DOES NOTHING, and that was
+ * the link dialog's bug for as long as it has animated out. `closeWithExit`
+ * keeps the dialog open (and modal) for its 0.2s fade, and under a modal
+ * everything else is inert — so the editor's `focus()` was refused. Then
+ * `close()` returned focus to the element that had opened the dialog: the
+ * toolbar's 🔗. Measured on the long-form lab, 2026-12-06: after applying a
+ * link `activeElement` was the 🔗 button, so the next word typed went nowhere
+ * and its first space PRESSED the button and opened the dialog again. Found
+ * while building the lab's citation picker, which had the same shape.
+ *
+ * The document change still happens at once, in view, while the dialog fades
+ * (see the link dialog's note); only the caret waits. If the dialog is
+ * reopened mid-fade the reopen wins and the caret stays where that put it.
+ *
+ * ⚠ `view.focus()`, NOT TipTap's `focus` COMMAND, and the difference decides
+ * where the next word goes. When the dialog was opened from inside the text
+ * (the lab's `[@`), `close()` hands focus straight back to the editable — with
+ * whatever caret the BROWSER picks, not the editor's. TipTap's `focus()` then
+ * returns early, because the view already "has focus", and its real work is
+ * deferred to a frame anyway. So the words typed next landed at the browser's
+ * caret — measured in the e2e suite, where they went missing from the line
+ * under the citation. ProseMirror's own `view.focus()` writes the editor's
+ * selection to the page there and then, which is the whole job.
+ */
+export function closeToEditor(dialog: HTMLDialogElement, editor: Editor): void {
+  let reopened = false;
+  void closeWithExit(dialog, { onCancelled: () => (reopened = true) }).then(() => {
+    if (!reopened && !editor.isDestroyed) editor.view.focus();
+  });
+}
+
 export function mountRichEditor(opts: RichEditorOptions): RichEditorHandle {
   const img = opts.images;
   markHost(opts.editorEl);
@@ -301,17 +336,18 @@ export function mountRichEditor(opts: RichEditorOptions): RichEditorHandle {
     // the chain until the fade ended would leave the words unlinked for a fifth
     // of a second, in full view, on the one gesture whose whole point is that
     // you can see it take.
-    const leave = () => void closeWithExit(linkDialog);
+    // The caret comes back once the dialog has shut (`closeToEditor`).
+    const leave = () => closeToEditor(linkDialog, editor);
     const applyLink = () => {
       const url = linkUrl.value.trim();
+      if (url) editor.chain().extendMarkRange('link').setLink({ href: url }).run();
       leave();
-      if (url) editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
     };
     linkApply.addEventListener('click', applyLink);
     linkCancel.addEventListener('click', leave);
     linkRemove.addEventListener('click', () => {
+      editor.chain().unsetLink().run();
       leave();
-      editor.chain().focus().unsetLink().run();
     });
     linkDialog.addEventListener('click', (e) => {
       if (e.target === linkDialog) leave();
