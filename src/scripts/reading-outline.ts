@@ -5,7 +5,7 @@
 // site bar, and the reader sheet, where `.reader-scroll` scrolls under the
 // sheet's own sticky top. Everything that differs between them is in `Surface`;
 // everything that is the same — the tree, the accordion, where you are, the
-// jump — is the editor's, reused from `outline.ts`, because Michael settled it
+// jump — is the editor's, reused from `outline-tree.ts`, because Michael settled it
 // there first and a reader should not meet a second set of rules:
 //
 //   · headings only, as a tree, depth relative to the shallowest level used;

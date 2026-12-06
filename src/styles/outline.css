@@ -87,7 +87,7 @@
   background: color-mix(in oklab, var(--color-primary) 8%, transparent);
 }
 
-/* The wash behind a heading a jump has just landed on (`flash` in outline.ts). */
+/* The wash behind a heading a jump has just landed on (`flash` in scripts/outline-tree.ts). */
 .lf-flash {
   position: absolute;
   pointer-events: none;

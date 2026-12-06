@@ -26,6 +26,10 @@ import LinkDialog from './LinkDialog.astro';
 import AltTextDialog from './AltTextDialog.astro';
 import ConstellationPicker from './ConstellationPicker.astro';
 import BackToTop from '../BackToTop.astro';
+// The outline column (docs/plans/47): the tree and find, shared with the
+// reader's contents, and what only the writer has.
+import '../../styles/outline.css';
+import '../../styles/writing-outline.css';
 
 interface Props {
   subjects: string[];
@@ -350,7 +354,7 @@ const { subjects, constellations = [] } = Astro.props;
         page. A touch user has no tab order to disagree with. */
     }
     <div id="ws-toolbar" class="border-base-300 bg-base-100/95 shrink-0 border-b">
-      <EditorToolbar class="px-6 py-1.5" image />
+      <EditorToolbar class="px-6 py-1.5" image h4 />
     </div>
 
     {
@@ -365,24 +369,105 @@ const { subjects, constellations = [] } = Astro.props;
         The scroll runway lives in admin.css, against the id. */
     }
     <div id="ws-scroll" class="grow overflow-y-auto overscroll-contain">
-      <div id="ws-panel-doc" role="tabpanel" data-tabpanel="doc" class="mx-auto w-full max-w-2xl px-6 pt-10 pb-24">
-        <input
-          name="title"
-          placeholder="Title"
-          aria-label="Title"
-          class="font-display placeholder:text-base-content/25 w-full border-none bg-transparent text-4xl font-light outline-none"
-        />
-        <p id="ws-error" hidden role="alert" class="admin-alert mt-4"></p>
-        {
-          /* `min-h-96` is the canvas: an essay opens with a page's worth of room
+      {
+        /* THE OUTLINE (docs/plans/47 · scripts/writing-outline.ts). A column
+          beside the panels, shown once the piece has a heading and the window
+          has room — the sheet widens to the left to hold it, and the text does
+          not move (styles/writing-outline.css). The panels sit in the grid's
+          second column whatever tab is showing, so switching tabs never moves
+          them sideways either.
+
+          Inside the scroller and sticky, so it stays put while the piece moves
+          under it; its own list scrolls when the outline is longer than the
+          screen. Inside `#ws-form` too, which reads every `input` as an edit —
+          `writing-sheet.ts` excludes this column by its id, so typing in find
+          is never mistaken for writing. */
+      }
+      <div class="lf-grid">
+        <nav id="ws-outline" class="lf-rail" aria-label="Outline">
+          <div class="lf-rail-head">
+            {
+              /* The glass says what the field is before you read it; the
+                shortcut sits where the × will be, and gives way to it the
+                moment there is something to clear — `:placeholder-shown`
+                decides, so the two can never both show or both hide. */
+            }
+            <label class="lf-find-field">
+              <Icon name="ph:magnifying-glass" class="lf-find-mag" aria-hidden="true" />
+              <input
+                type="text"
+                class="lf-find"
+                placeholder="Find in this piece"
+                aria-label="Find in this piece"
+                autocomplete="off"
+                spellcheck="false"
+                data-lf-find
+              />
+              <kbd class="lf-find-kbd" data-lf-kbd>Ctrl F</kbd>
+              <button type="button" class="lf-find-x" data-lf-clear aria-label="Clear the search" title="Clear">
+                <Icon name="ph:x" />
+              </button>
+            </label>
+            {
+              /* One line under the field that says what the list below IS:
+                "Outline" and Expand all, or — while finding — the count and
+                where you are in it. ⚠ UP HERE AND NOT ATOP THE RESULTS: at the
+                top of the scrolling list, "3 of 41" scrolled away the moment
+                Enter walked past the first screen of results. */
+            }
+            <div class="lf-rail-tools">
+              <span class="lf-say" data-lf-say aria-live="polite"></span>
+              <span class="lf-tools-outline">Outline</span>
+              {
+                /* FOCUS: every section but the one you are in folds to its
+                  heading. Small on purpose — it is a way of looking you turn
+                  on now and then, beside the word for what it acts on. */
+              }
+              <button
+                type="button"
+                class="lf-focus"
+                aria-pressed="false"
+                aria-label="Focus on the section you’re in"
+                title="Focus on the section you’re in — fold the rest to their headings"
+                data-lf-focus
+              >
+                <Icon name="ph:frame-corners" />
+              </button>
+              <span class="lf-tools-find" data-lf-hits-count></span>
+              <button type="button" class="lf-all" data-lf-all hidden>Expand all</button>
+            </div>
+          </div>
+          <div class="lf-rail-body" data-lf-scrollbox>
+            <ol class="lf-list" data-lf-tree></ol>
+            {/* Where a dragged section will land, indented to its own level. */}
+            <div class="lf-drop" data-lf-drop hidden aria-hidden="true"></div>
+            <div class="lf-hits" data-lf-hits hidden aria-live="polite"></div>
+          </div>
+        </nav>
+        <div
+          id="ws-panel-doc"
+          role="tabpanel"
+          data-tabpanel="doc"
+          class="mx-auto w-full max-w-2xl px-6 pt-10 pb-24"
+          data-lf-flashhost
+        >
+          <input
+            name="title"
+            placeholder="Title"
+            aria-label="Title"
+            class="font-display placeholder:text-base-content/25 w-full border-none bg-transparent text-4xl font-light outline-none"
+          />
+          <p id="ws-error" hidden role="alert" class="admin-alert mt-4"></p>
+          {
+            /* `min-h-96` is the canvas: an essay opens with a page's worth of room
             to click into, not one line. It sits here rather than on the shared
             `.tiptap-doc` (where it used to live) because it is this editor's
             decision — see admin.css. */
-        }
-        <div id="ws-editor" class="reading mt-6 min-h-96"></div>
+          }
+          <div id="ws-editor" class="reading mt-6 min-h-96"></div>
 
-        {
-          /* DELETE LEFT THE TOP BAR (docs/plans/16 · Piece 1). It was sitting
+          {
+            /* DELETE LEFT THE TOP BAR (docs/plans/16 · Piece 1). It was sitting
             in a row of benign controls, one keystroke from Unpublish — a
             destructive action wearing the same clothes as "Details…". The
             constellation composer already solved this: Delete sits apart,
@@ -393,39 +478,39 @@ const { subjects, constellations = [] } = Astro.props;
             a menu is where you put things you reach for occasionally, and
             putting delete one arrow-key from Unpublish would have reproduced
             the original fault in a smaller box. */
-        }
-        <div
-          id="ws-delete-zone"
-          hidden
-          class="border-base-300 mt-20 flex flex-wrap items-center justify-between gap-4 border-t pt-4"
-        >
-          <p class="admin-hint">
-            Deleting moves this piece to the trash. Its constellations keep their shape, and nothing else you've written
-            is touched.
-          </p>
-          <button type="button" id="ws-delete" class="btn btn-ghost btn-sm text-error gap-1.5 font-sans normal-case">
-            <Icon name="ph:trash" /> Delete
-          </button>
+          }
+          <div
+            id="ws-delete-zone"
+            hidden
+            class="border-base-300 mt-20 flex flex-wrap items-center justify-between gap-4 border-t pt-4"
+          >
+            <p class="admin-hint">
+              Deleting moves this piece to the trash. Its constellations keep their shape, and nothing else you've
+              written is touched.
+            </p>
+            <button type="button" id="ws-delete" class="btn btn-ghost btn-sm text-error gap-1.5 font-sans normal-case">
+              <Icon name="ph:trash" /> Delete
+            </button>
+          </div>
         </div>
-      </div>
 
-      <div
-        id="ws-panel-cn"
-        role="tabpanel"
-        data-tabpanel="constellations"
-        hidden
-        class="mx-auto w-full max-w-2xl px-6 pt-8 pb-24"
-      >
-        <h3 class="font-display text-lg">In which constellations</h3>
-        <p class="admin-hint mt-1 mb-4">
-          The ways of seeing this piece belongs to. Changes apply immediately — no save needed. Adding puts it at the
-          end of that constellation's suite; reorder in the composer.
-        </p>
-        <ConstellationPicker scope="writing" constellations={constellations} />
-      </div>
+        <div
+          id="ws-panel-cn"
+          role="tabpanel"
+          data-tabpanel="constellations"
+          hidden
+          class="mx-auto w-full max-w-2xl px-6 pt-8 pb-24"
+        >
+          <h3 class="font-display text-lg">In which constellations</h3>
+          <p class="admin-hint mt-1 mb-4">
+            The ways of seeing this piece belongs to. Changes apply immediately — no save needed. Adding puts it at the
+            end of that constellation's suite; reorder in the composer.
+          </p>
+          <ConstellationPicker scope="writing" constellations={constellations} />
+        </div>
 
-      {
-        /* The piece's music — ONE LINK (ADR 0044). Applies IMMEDIATELY like
+        {
+          /* The piece's music — ONE LINK (ADR 0044). Applies IMMEDIATELY like
           constellation membership: it's a relation, not a field of the
           document, so it must never ride along with the compare-and-set save
           and risk a rewrite.
@@ -443,63 +528,69 @@ const { subjects, constellations = [] } = Astro.props;
           is the only preview worth having. `loading="lazy"` keeps it from
           loading until this tab is shown, and the panel is hidden rather than
           removed on a tab switch, so the music keeps playing while you write. */
-      }
-      <div
-        id="ws-panel-music"
-        role="tabpanel"
-        data-tabpanel="music"
-        hidden
-        class="mx-auto w-full max-w-2xl px-6 pt-8 pb-24"
-      >
-        <h3 class="font-display text-lg">Music</h3>
-        <p class="admin-hint mt-1 mb-4">
-          Plays at the top of the piece, above the words. Saved the moment you paste it.
-        </p>
-        <p id="ws-music-error" hidden role="alert" class="admin-alert mb-3"></p>
+        }
+        <div
+          id="ws-panel-music"
+          role="tabpanel"
+          data-tabpanel="music"
+          hidden
+          class="mx-auto w-full max-w-2xl px-6 pt-8 pb-24"
+        >
+          <h3 class="font-display text-lg">Music</h3>
+          <p class="admin-hint mt-1 mb-4">
+            Plays at the top of the piece, above the words. Saved the moment you paste it.
+          </p>
+          <p id="ws-music-error" hidden role="alert" class="admin-alert mb-3"></p>
 
-        <label class="f">
-          <span class="f__k">Link <span>— a Spotify track, album or playlist, or a YouTube video</span></span>
-          {
-            /* `type="url"`: one kind of string, and the keyboard a phone raises
+          <label class="f">
+            <span class="f__k">Link <span>— a Spotify track, album or playlist, or a YouTube video</span></span>
+            {
+              /* `type="url"`: one kind of string, and the keyboard a phone raises
               for it is the one with the slash on it. Not `required` — empty is
               a real answer ("no music"), and Remove is how you give it. */
-          }
-          <input
-            id="ws-music-url"
-            type="url"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="https://open.spotify.com/track/…"
-          />
-        </label>
-        <div id="ws-music-player" class="mt-4 empty:mt-0"></div>
-        <div class="mt-3 flex min-h-8 items-center gap-3">
-          <span id="ws-music-status" class="admin-hint" aria-live="polite"></span>
-          <button type="button" id="ws-music-clear" hidden class="btn btn-ghost btn-xs text-error ml-auto normal-case">
-            Remove
-          </button>
+            }
+            <input
+              id="ws-music-url"
+              type="url"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="https://open.spotify.com/track/…"
+            />
+          </label>
+          <div id="ws-music-player" class="mt-4 empty:mt-0"></div>
+          <div class="mt-3 flex min-h-8 items-center gap-3">
+            <span id="ws-music-status" class="admin-hint" aria-live="polite"></span>
+            <button
+              type="button"
+              id="ws-music-clear"
+              hidden
+              class="btn btn-ghost btn-xs text-error ml-auto normal-case"
+            >
+              Remove
+            </button>
+          </div>
         </div>
-      </div>
 
-      {
-        /* Versions (docs/admin.md §5, plan 07). Editing a published piece writes
+        {
+          /* Versions (docs/admin.md §5, plan 07). Editing a published piece writes
           here, never to the live row — so this panel is both the history and
           the answer to "where did my unsaved rewrite go". */
-      }
-      <div
-        id="ws-panel-versions"
-        role="tabpanel"
-        data-tabpanel="versions"
-        hidden
-        class="mx-auto w-full max-w-2xl px-6 pt-8 pb-24"
-      >
-        <h3 class="font-display text-lg">Versions</h3>
-        <p class="admin-hint mt-1 mb-4">
-          Editing a published piece never changes what readers see. Your edits are kept here until you promote one — and
-          promoting keeps whatever it replaces, so an opening you liked better is never gone.
-        </p>
-        <p id="ws-ver-error" hidden role="alert" class="admin-alert mb-3"></p>
-        <ol id="ws-ver-list" class="space-y-2"></ol>
+        }
+        <div
+          id="ws-panel-versions"
+          role="tabpanel"
+          data-tabpanel="versions"
+          hidden
+          class="mx-auto w-full max-w-2xl px-6 pt-8 pb-24"
+        >
+          <h3 class="font-display text-lg">Versions</h3>
+          <p class="admin-hint mt-1 mb-4">
+            Editing a published piece never changes what readers see. Your edits are kept here until you promote one —
+            and promoting keeps whatever it replaces, so an opening you liked better is never gone.
+          </p>
+          <p id="ws-ver-error" hidden role="alert" class="admin-alert mb-3"></p>
+          <ol id="ws-ver-list" class="space-y-2"></ol>
+        </div>
       </div>
     </div>
     <BackToTop scroller="#ws-scroll" inDialog />

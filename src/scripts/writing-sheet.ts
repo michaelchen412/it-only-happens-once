@@ -24,7 +24,7 @@
 // reader — and every prompt below can finally say where they went.
 //
 // ════════════════════════════════════════════════════════════════════════════
-// THE MAP. ~1,000 lines, nineteen `// ---- ` markers, five concerns. Read this
+// THE MAP. ~1,100 lines, twenty `// ---- ` markers, five concerns. Read this
 // before deciding where a change goes; the markers are fine-grained enough to
 // hide which of them belong together.
 //
@@ -49,7 +49,7 @@
 //   5. THE LIFECYCLE      `opening` → end
 //                         Opening, populating, closing, the publish dialog,
 //                         note→draft, the published explicit-save path,
-//                         proofreading, and the event triggers.
+//                         proofreading, the outline, and the event triggers.
 //
 // ⚠ REGION 3 IS THE ONLY PART THAT IS ACTUALLY HARD, and it is one story told
 // in three places rather than three features: a save must never silently lose
@@ -95,6 +95,7 @@ import { wireVersionsPanel } from './versions-panel';
 import { wireMusicPanel, type PieceMusic } from './music-panel';
 import { wireAddMenu } from './fragment-panel';
 import { wireProofread } from './writing-proofread';
+import { wireWritingOutline } from './writing-outline';
 import { wirePublishDialog } from './writing-publish-dialog';
 import { closeWithExit, openDialog } from './dialog-close';
 import { wireSheetDismiss } from './sheet-dismiss';
@@ -445,9 +446,10 @@ onPage((page) => {
   editor.on('update', onEdit);
   // The constellations tab lives inside the form element, but membership is a
   // relationship that already persisted itself — never treat it as an edit
-  // (it would arm "Unsaved changes" and kick off an autosave).
+  // (it would arm "Unsaved changes" and kick off an autosave). The outline's
+  // find field is inside it too, and a search is not writing.
   form.addEventListener('input', (e) => {
-    if ((e.target as Element)?.closest?.('#ws-panel-cn')) return;
+    if ((e.target as Element)?.closest?.('#ws-panel-cn, #ws-outline')) return;
     onEdit();
   });
 
@@ -792,6 +794,7 @@ onPage((page) => {
     musicPanel.setFragment(d?.id ?? null, d?.music ?? null);
     tabs.select('doc'); // always open on the writing, never mid-composition
     pfReset(); // a mark from the last piece must not linger (docs/plans/22 · Piece 7)
+    outline.reset(); // nor a search, a fold or a peek — and the sheet's width follows the headings
     acquireEditLock(idField.value);
   }
 
@@ -799,6 +802,7 @@ onPage((page) => {
     prevHash = fromHash ? '' : location.hash;
     setHash(hash);
     openDialog(sheet);
+    outline.opened();
   }
 
   function openNew(fromHash = false, asNote = false) {
@@ -1062,6 +1066,17 @@ onPage((page) => {
     proofreadBtn,
     sheet,
     closeMenu: closeMoreMenu,
+  });
+
+  // ---- the outline (docs/plans/47) ----
+  // A long piece's headings in a column beside it: jump, find, move a
+  // section, focus on one. It edits only through the editor, so a move
+  // autosaves like any keystroke.
+  const outline = wireWritingOutline({
+    page,
+    sheet,
+    editor,
+    scroller: document.getElementById('ws-scroll') as HTMLElement,
   });
 
   // ---- triggers: events, buttons, deep links ----

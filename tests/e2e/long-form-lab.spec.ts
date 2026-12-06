@@ -647,7 +647,7 @@ test.describe('the long-form lab', () => {
       await page.keyboard.type('### A section');
       await page.keyboard.press('Enter');
       await page.keyboard.type('A smaller part');
-      const h4 = sheet.locator('#ws-toolbar [data-cmd="lf-h4"]');
+      const h4 = sheet.locator('#ws-toolbar [data-cmd="h4"]');
       await expect(h4).toHaveAttribute('aria-pressed', 'false');
       await h4.click();
       const el = sheet.locator('#ws-editor .tiptap-doc > h4');

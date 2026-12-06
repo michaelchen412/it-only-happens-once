@@ -1,6 +1,6 @@
-// The long-form lab's shaping rules (docs/plans/47 · step 3) — where a moved
+// The writing outline's shaping rules (docs/plans/47 · step 3) — where a moved
 // section may land, how Alt+↑/↓ steps, and what Focus folds. Pure functions over
-// a real ProseMirror document, so the outline under test is the one the bench
+// a real ProseMirror document, so the outline under test is the one the sheet
 // derives (`outlineOf`), not a hand-made list that could drift from it.
 //
 // ⚠ The rule that matters most is the one a screenshot cannot show: a section
@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { getSchema } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { Node, Slice } from '@tiptap/pm/model';
-import { outlineOf } from '../pages/lab/_long-form/outline';
+import { outlineOf } from '../scripts/editor-outline';
 import {
   blockMove,
   focusAt,
@@ -21,7 +21,7 @@ import {
   sectionOf,
   slotsFor,
   stepSlot,
-} from '../pages/lab/_long-form/moving';
+} from '../scripts/editor-moving';
 
 const schema = getSchema([StarterKit]);
 const h = (level: number, t: string) => ({ type: 'heading', attrs: { level }, content: [{ type: 'text', text: t }] });

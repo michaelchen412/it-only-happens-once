@@ -30,7 +30,7 @@
     LOST · the highlight following the caret. It follows where you are READING.
     WON  · WIDE: the sheet widens and the outline gets its own column.
     NEW  · the outline is a TREE, and it has a FIND field with excerpts; the
-           jump no longer takes longer the further it goes (`outline.ts` has
+           jump no longer takes longer the further it goes (`editor-outline.ts` has
            the account of each).
 
   ⚠ WHY THIS LIVES UNDER /admin AND EVERY OTHER BENCH LIVES UNDER /lab. The
@@ -65,6 +65,7 @@ import { Icon } from 'astro-icon/components';
 // The outline's tree, shared with the reading bench (/lab/long-form): a reader
 // and a writer meet one outline, so it is one stylesheet.
 import '../../../styles/outline.css';
+import '../../../styles/writing-outline.css';
 import { BLANK, bookPiece, controlPiece, defaultPiece, listPieces, type LabPiece } from '../../lab/_long-form/samples';
 
 if (import.meta.env.PROD) return Astro.redirect('/', 302);
@@ -229,7 +230,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         </div>
       </div>
       <div id="ws-toolbar" class="border-base-300 bg-base-100/95 shrink-0 border-b">
-        <EditorToolbar class="px-6 py-1.5" />
+        <EditorToolbar class="px-6 py-1.5" h4 />
       </div>
 
       <div id="ws-scroll" class="grow overflow-y-auto overscroll-contain" data-lf-scroller>
@@ -443,50 +444,9 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     background: color-mix(in oklab, var(--color-warning) 4%, var(--color-base-100));
   }
 
-  /* ── The sheet: shipped width until the piece has a heading ─────────────────
-     ⚠ NO HEADINGS, NO COLUMN — the sheet is the shipped sheet, to the pixel.
-     58 of 59 published essays have no headings; a column (or even a reserved
-     gap) beside every one of them would be chrome for nothing. The first
-     heading you type widens the sheet and brings the column in. */
-  .lf-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .lf-rail {
-    display: none;
-  }
-  #wsheet.lf[data-outline='some'] {
-    max-width: 80rem;
-  }
-  .lf[data-outline='some'] .lf-grid {
-    grid-template-columns: 18rem minmax(0, 1fr);
-  }
-  .lf[data-outline='some'] .lf-rail {
-    display: flex;
-  }
-  .lf-grid > #ws-panel-doc {
-    grid-column: -2;
-    grid-row: 1;
-    /* The landing wash is positioned against this. */
-    position: relative;
-  }
-
-  /* ── The rail ─────────────────────────────────────────────────────────────── */
-  .lf-rail {
-    grid-column: 1;
-    grid-row: 1;
-    position: sticky;
-    top: 0;
-    align-self: start;
-    flex-direction: column;
-    height: var(--lf-h, 70vh);
-    border-right: 1px solid var(--color-base-300);
-    font-family: var(--font-sans);
-  }
-  .lf-rail-head {
-    flex-shrink: 0;
-    padding: 1.25rem 1rem 0.5rem 1.25rem;
-  }
+  /* The column, the rail, moving and Focus: the writing sheet's own rules
+     (styles/writing-outline.css), which match this copy of its ids. Only the
+     chapter view's pieces — the view switch and the page turn — are the lab's. */
   .lf-view {
     display: inline-flex;
     gap: 1px;
@@ -515,84 +475,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     color: var(--color-base-content);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
   }
-  /* ── Step 3: Focus, moving, H4 ────────────────────────────────────────────── */
-  .lf-focus {
-    display: grid;
-    place-items: center;
-    width: 1.45rem;
-    height: 1.3rem;
-    border-radius: var(--radius-field);
-    font-size: 0.85rem;
-    color: var(--text-whisper);
-  }
-  .lf-focus:hover {
-    color: var(--color-base-content);
-    background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
-  }
-  .lf-focus[aria-pressed='true'] {
-    color: var(--color-primary);
-    background: color-mix(in oklab, var(--color-primary) 12%, transparent);
-  }
-  .lf-rail[data-mode='find'] .lf-focus {
-    display: none;
-  }
-  /* The grip: the house's ⋮⋮ (constellations, the composer), shown on hover
-     only and taking no width — the rail is narrow, and a column reserved for
-     a grip on every row would push every heading right for a gesture you make
-     now and then. The whole row drags; the grip says that it can. */
-  .lf-row[draggable='true'] {
-    position: relative;
-  }
-  /* The glyph is CSS, not text: as text it became part of the row's name —
-     "Notes⋮⋮" to a screen reader, and to anything reading the outline. */
-  .lf-grip::before {
-    content: '⋮⋮';
-  }
-  .lf-grip {
-    position: absolute;
-    right: 0.15rem;
-    top: 0.3rem;
-    font-size: 0.7rem;
-    letter-spacing: -0.1em;
-    color: var(--text-whisper);
-    cursor: grab;
-    opacity: 0;
-    transition: opacity 0.12s;
-  }
-  @media (hover: hover) {
-    .lf-row[draggable='true']:hover > .lf-grip {
-      opacity: 1;
-    }
-  }
-  .lf-row.is-dragging {
-    opacity: 0.4;
-  }
-  .lf-drop {
-    position: absolute;
-    left: calc(0.75rem + 1.25rem + var(--depth, 0) * 0.9rem);
-    right: 0.75rem;
-    height: 2px;
-    margin-top: -1px;
-    border-radius: 1px;
-    background: var(--color-primary);
-    pointer-events: none;
-  }
-  .lf-drop::before {
-    /* A dot at the start, so the line reads as an insertion point rather
-       than a rule, and its indent says the level the section keeps. */
-    content: '';
-    position: absolute;
-    left: -3px;
-    top: -2px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--color-primary);
-  }
-  .lf-drop[hidden] {
-    display: none;
-  }
-  /* H4: the shipped rule (`.reading h4`, app.css) — the reason it is italic is there. */
   .lf-turn {
     display: flex;
     gap: 1rem;
@@ -635,59 +517,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     font-size: 1.15rem;
     color: var(--color-base-content);
   }
-  .lf-rail-tools {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-top: 0.9rem;
-    font-size: 0.68rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-whisper);
-  }
-  .lf-all,
-  .lf-tools-find {
-    margin-left: auto;
-  }
-  .lf-all {
-    letter-spacing: 0;
-    text-transform: none;
-    font-size: 0.72rem;
-    color: var(--text-faint);
-  }
-  .lf-all:hover {
-    color: var(--color-base-content);
-  }
-  .lf-rail-body {
-    position: relative;
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 0.25rem 0.75rem 2rem 0.75rem;
-    scrollbar-width: thin;
-  }
-
-  /* ── Find: results in place of the tree ──────────────────────────────────── */
-  .lf-rail[data-mode='find'] .lf-list,
-  .lf-rail[data-mode='find'] .lf-tools-outline,
-  .lf-rail[data-mode='find'] .lf-all,
-  .lf-rail:not([data-mode='find']) .lf-tools-find {
-    display: none;
-  }
-  .lf-tools-find {
-    letter-spacing: 0;
-    text-transform: none;
-    font-size: 0.72rem;
-    font-variant-numeric: tabular-nums;
-  }
-  /* ── Landing ──────────────────────────────────────────────────────────────── */
-  .lf #ws-editor .tiptap-doc > * {
-    /* 3.5rem, not 1.5: the caret placed at the end of a jump must already
-       clear `keepCaretClear`'s margin (1.5 caret-heights, ~45px for an H3) or
-       the helper nudges the page the moment it lands. See `jumpTo`. */
-    scroll-margin-top: 3.5rem;
-  }
 </style>
 
 <script>
@@ -713,30 +542,32 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     stepSlot,
     type Focus,
     type Slot,
-  } from '../../lab/_long-form/moving';
+  } from '../../../scripts/editor-moving';
   import {
-    applyTree,
     clearMatches,
     entryAt,
     entryAtScroll,
     findAll,
-    flash,
-    glide,
     jumpTo,
     jumpToMatch,
-    keepInBox,
     matchFrom,
     outlineOf,
     paintMatches,
-    pathOf,
     posAtReadingLine,
     renderHits,
+    type Match,
+  } from '../../../scripts/editor-outline';
+  import {
+    applyTree,
+    flash,
+    glide,
+    keepInBox,
+    pathOf,
     renderOutline,
     stopGlide,
     targetFor,
     type Entry,
-    type Match,
-  } from '../../lab/_long-form/outline';
+  } from '../../../scripts/outline-tree';
 
   /*
     ⚠ `onPage`, because the Observatory navigates with the ClientRouter: a
@@ -797,7 +628,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     const viewBox = $<HTMLElement>('[data-lf-view]');
     const turn = $<HTMLElement>('[data-lf-turn]');
 
-    // Step 3 (`_long-form/moving.ts` has the design). The section in focus,
+    // Step 3 (`scripts/editor-moving.ts` has the design). The section in focus,
     // or null; and the chapter moves ⌘Z can still take back (see
     // `undoChapterMove`).
     let inFocus: Focus | null = null;
@@ -1903,32 +1734,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       if (f.pos !== inFocus.pos || f.depth !== inFocus.depth) focusOn(f);
     });
 
-    // ── Step 3 · An H4 button (W6) ───────────────────────────────────────────
-    /*
-      Added to THIS toolbar by the bench, not to EditorToolbar: the shipped
-      composer and the About builder share that component, and a button there
-      would ship with the lab. Shipping W6 is an opt-in prop on EditorToolbar
-      (as `image` is) and an `h4` beside `h3` in `mountRichEditor`'s commands.
-      ⌘⌥4 / Ctrl+Alt+4 already works — StarterKit binds every heading level.
-    */
-    {
-      const h3 = $<HTMLButtonElement>('#ws-toolbar [data-cmd="h3"]');
-      const h4 = h3.cloneNode(true) as HTMLButtonElement;
-      h4.dataset.cmd = 'lf-h4';
-      h4.textContent = 'H4';
-      h4.title = 'Minor heading';
-      h4.setAttribute('aria-label', 'Minor heading');
-      h3.after(h4);
-      h4.addEventListener('click', () => editor.chain().focus().toggleHeading({ level: 4 }).run());
-      const sync = () => {
-        const on = editor.isActive('heading', { level: 4 });
-        h4.classList.toggle('is-active', on);
-        h4.setAttribute('aria-pressed', String(on));
-      };
-      editor.on('transaction', sync);
-      editor.on('selectionUpdate', sync);
-    }
-
     // ── The sheet ────────────────────────────────────────────────────────────
     /*
       The rail's height is the scroller's visible height, measured: a sticky
@@ -1936,7 +1741,10 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       reach, and the chrome above it (LAB strip, command row, toolbar) has no
       fixed height to subtract in CSS.
     */
-    const ro = new ResizeObserver(() => d.style.setProperty('--lf-h', `${scroller.clientHeight}px`));
+    const ro = new ResizeObserver(() => {
+      d.style.setProperty('--lf-h', `${scroller.clientHeight}px`);
+      d.style.setProperty('--lf-sb', `${scroller.offsetWidth - scroller.clientWidth}px`);
+    });
     ro.observe(scroller);
     page.cleanup(() => ro.disconnect());
 

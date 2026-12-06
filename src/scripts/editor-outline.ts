@@ -1,4 +1,8 @@
-// The long-form lab's outline (docs/plans/47 · step 1). Client-side.
+// The writing outline's editor half (docs/plans/47): an outline derived from
+// a ProseMirror document, where you are in it, the jump into the text, and
+// find. Client-side. Mounted on the writing sheet by `writing-outline.ts`, and
+// on the lab's bench (`/admin/lab/long-form`), which keeps the chapter view
+// phase B has not shipped yet — hence the `part` arguments below.
 //
 // An outline is DERIVED from the document on every change, never stored: the
 // headings already are the structure, and a second copy of it would be a
@@ -25,25 +29,10 @@
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
-import { highlight, MIN_SEARCH, type Seg } from '../../../lib/search-highlight';
-import { clamp, flash, glide, pathOf, targetFor, type Entry } from '../../../scripts/outline-tree';
-
+import { highlight, MIN_SEARCH, type Seg } from '../lib/search-highlight';
 // The outline's DOM half — the tree, the jump's glide, the landing wash — is
-// shared with the reader's contents and lives in `scripts/outline-tree.ts`.
-// Re-exported so the bench's own modules keep one import.
-export {
-  applyTree,
-  clamp,
-  flash,
-  glide,
-  keepInBox,
-  markCurrent,
-  pathOf,
-  renderOutline,
-  stopGlide,
-  targetFor,
-  type Entry,
-} from '../../../scripts/outline-tree';
+// shared with the reader's contents.
+import { clamp, flash, glide, pathOf, targetFor, type Entry } from './outline-tree';
 
 /**
  * The outline of a document: its headings, as a tree.
@@ -139,7 +128,7 @@ export function posAtReadingLine(editor: Editor, scroller: HTMLElement): number 
  * the outline has already taken focus out of the editor, and `keepCaretClear`
  * is deliberately silent while the editor is unfocused. By the time the caret
  * is placed, it is already where the helper wants it — provided the landing
- * line clears the helper's margin, which is why the page's `scroll-margin-top`
+ * line clears the helper's margin, which is why the blocks' `scroll-margin-top`
  * is 3.5rem and not a tidier 1.5rem (the margin is 1.5 caret-heights; an H3
  * caret is ~30px, so ~45px).
  *
@@ -147,8 +136,8 @@ export function posAtReadingLine(editor: Editor, scroller: HTMLElement): number 
  * somewhere else now, and a caret dropped off-screen would make the helper
  * yank them back to it on the next keystroke.
  *
- * ⚠ THIS IS A FINDING FOR THE SHIPPED FEATURE, not a lab quirk: any outline
- * mounted on the real writing sheet meets the same helper.
+ * The writing sheet's half of the bargain is `scroll-margin-top: 3.5rem` on
+ * every block (styles/writing-outline.css).
  */
 export async function jumpTo(editor: Editor, entry: Entry, scroller: HTMLElement): Promise<void> {
   const el = editor.view.nodeDOM(entry.pos);
@@ -353,7 +342,7 @@ export function renderHits(
  *
  * ⚠ THE CSS CUSTOM HIGHLIGHT API, NOT DECORATIONS. A ProseMirror decoration
  * means a plugin, and a plugin means changing what `mountRichEditor` builds —
- * the shipped editor — for a bench. A Highlight paints over the DOM text the
+ * the editor every other room shares — for one sheet's tool. A Highlight paints over the DOM text the
  * editor has already drawn, touches neither its document nor its DOM, and so
  * cannot be the reason anything is (or isn't) written. Ranges are rebuilt on
  * every change, because an edit can replace the text nodes they point into.

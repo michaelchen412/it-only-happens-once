@@ -48,9 +48,20 @@ interface Props {
    * everywhere would put a dead button in the About builder.
    */
   image?: boolean;
+  /**
+   * Add an H4 beside H3 — the writing sheet only (docs/plans/47). A long piece
+   * runs out of levels at H3: a chapter is an H2, a section an H3, and the
+   * part of a section needed somewhere to go. Opt-in rather than everywhere
+   * because a third heading size is noise in the About builder, which is two
+   * short bodies; the command itself exists in every editor (`mountRichEditor`),
+   * and ⌘⌥4 / Ctrl+Alt+4 already made one anywhere.
+   */
+  h4?: boolean;
 }
-const { class: className = '', image = false } = Astro.props;
-const sections = image ? [...TOOLS, { group: [{ cmd: 'image', label: '▣', aria: 'Insert image' }] }] : [...TOOLS];
+const { class: className = '', image = false, h4 = false } = Astro.props;
+const H4 = { cmd: 'h4', label: 'H4', aria: 'Minor heading', toggle: true } as const;
+const tools = h4 ? TOOLS.map((s, i) => (i === 1 ? { group: [...s.group, H4] } : s)) : [...TOOLS];
+const sections = image ? [...tools, { group: [{ cmd: 'image', label: '▣', aria: 'Insert image' }] }] : tools;
 ---
 
 <div class:list={['flex flex-wrap items-center gap-1', className]} role="toolbar" aria-label="Formatting">

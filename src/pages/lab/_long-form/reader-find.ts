@@ -24,7 +24,8 @@
 
 import { MIN_SEARCH } from '../../../lib/search-highlight';
 import type { OutlineRow } from '../../../lib/book';
-import { glide, keepInBox, renderHits, type Match } from './outline';
+import { renderHits, type Match } from '../../../scripts/editor-outline';
+import { glide, keepInBox } from '../../../scripts/outline-tree';
 import type { ReadingOutline, Surface } from '../../../scripts/reading-outline';
 
 /** A match, and where it is on its chapter's page. */

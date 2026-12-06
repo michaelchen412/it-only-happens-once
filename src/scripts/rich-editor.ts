@@ -207,6 +207,8 @@ export function mountRichEditor(opts: RichEditorOptions): RichEditorHandle {
     redo: () => editor.chain().focus().redo().run(),
     h2: () => editor.chain().focus().toggleHeading({ level: 2 }).run(),
     h3: () => editor.chain().focus().toggleHeading({ level: 3 }).run(),
+    // Only the writing sheet draws a button for it (EditorToolbar's `h4`).
+    h4: () => editor.chain().focus().toggleHeading({ level: 4 }).run(),
     bold: () => editor.chain().focus().toggleBold().run(),
     italic: () => editor.chain().focus().toggleItalic().run(),
     strike: () => editor.chain().focus().toggleStrike().run(),
@@ -265,6 +267,7 @@ export function mountRichEditor(opts: RichEditorOptions): RichEditorHandle {
       link: editor.isActive('link'),
       h2: editor.isActive('heading', { level: 2 }),
       h3: editor.isActive('heading', { level: 3 }),
+      h4: editor.isActive('heading', { level: 4 }),
     };
     btns.forEach((b) => {
       const on = !!active[b.dataset.cmd!];

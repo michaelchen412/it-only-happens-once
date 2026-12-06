@@ -1,6 +1,6 @@
 // An outline, drawn: the tree of a piece's headings, the jump that takes you
 // to one, and the wash it lands on (docs/plans/47). Client-side, and free of
-// the editor — the writing outline (`pages/lab/_long-form/outline.ts`, built
+// the editor — the writing outline (`scripts/editor-outline.ts`, built
 // over a ProseMirror document) and the reader's contents
 // (`scripts/reading-outline.ts`, built over rendered headings) both draw with
 // it, because Michael settled the outline once, in the editor, and a reader

@@ -1,11 +1,12 @@
-// The long-form lab's shaping tools (docs/plans/47 · step 3). Client-side.
+// Shaping a long piece in the writing outline (docs/plans/47 · step 3): the
+// rules, as pure functions over a ProseMirror document. Client-side; the
+// gestures that call them are in `writing-outline.ts` (and the lab's bench).
 //
-//   W4 · MOVE A SECTION — drag a row in the outline, or Alt+↑/↓ on a row or
-//        on a heading in the text; ⌘Z puts it back. Alt+↑/↓ in a PARAGRAPH
-//        moves the paragraph (`blockMove`): one key, "move what the caret is
-//        in" — and a heading's block is its whole section.
-//   W5 · FOCUS ON ONE SECTION — every other section folds to its heading.
-//   W6 · AN H4 BUTTON — see the writing bench; nothing here.
+//   MOVE A SECTION — drag a row in the outline, or Alt+↑/↓ on a row or on a
+//        heading in the text; ⌘Z puts it back. Alt+↑/↓ in a PARAGRAPH moves
+//        the paragraph (`blockMove`): one key, "move what the caret is in" —
+//        and a heading's block is its whole section.
+//   FOCUS ON ONE SECTION — every other section folds to its heading.
 //
 // ── WHAT A "SECTION" IS ───────────────────────────────────────────────────────
 //
@@ -37,7 +38,7 @@
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
-import type { Entry } from './outline';
+import type { Entry } from './outline-tree';
 
 /** Where the moved section would go: in front of outline row `before`, or (-1) at the end. */
 export interface Slot {
@@ -228,8 +229,8 @@ export function focusAt(own: Entry[], at: number, level: number): Focus {
  * ⚠ A GENERATED STYLESHEET, NOT CLASSES ON THE BLOCKS. The blocks are
  * ProseMirror's DOM; an attribute set on one from outside is a mutation its
  * observer reads as an edit and redraws away, and a decoration means a plugin
- * in the shipped `mountRichEditor` — the same reason find paints with the
- * Highlight API. Counting children instead touches nothing: outside the focus
+ * in `mountRichEditor`, which every editor in the building shares — the same
+ * reason find paints with the Highlight API. Counting children instead touches nothing: outside the focus
  * there are only ever two runs (before it and after it), so it is two
  * `:nth-child` ranges, rewritten on every change.
  *

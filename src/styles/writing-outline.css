@@ -1,0 +1,261 @@
+/*
+  The writing sheet's outline column (docs/plans/47 · `scripts/writing-outline.ts`).
+  The tree, its rows and find's results are drawn by `outline.css`, which the
+  reader's contents share; this is what only the writer has — the column
+  itself, the tools above it, moving and Focus. The lab's bench
+  (`/admin/lab/long-form`) uses the same ids and takes these rules too.
+
+  Global and id-keyed on purpose: the rows are built at runtime, and a node
+  built after the build carries no component scope.
+*/
+
+/* ── The column: only when the piece has a heading ──────────────────────────
+   ⚠ NO HEADINGS, NO COLUMN — the sheet is the shipped sheet, to the pixel.
+   58 of 59 published essays have no headings; a column (or even a reserved
+   gap) beside every one of them would be chrome for nothing. The first
+   heading widens the sheet and brings the column in.
+
+   ⚠ THE SHEET WIDENS BY THE COLUMN, AND THE TEXT DOES NOT MOVE. The lab's
+   bench put the column inside the sheet's own width and re-centred the text
+   beside it, and the reading sheet's contents rail had the same fault until
+   Michael caught it (2026-12-05): *"causes a shift in the width of the right
+   side content part … jarring."* So here, as there, the sheet grows to the
+   LEFT by exactly the column and sweeps over 0.28s, the text column is pinned
+   to the sheet's right edge at the width it had, and the column is revealed
+   by the sweep rather than squeezed by it.
+
+   Phones keep the sheet they have: below 64rem there is no room for a column
+   beside a column, and the bench never tested a phone. */
+.lf-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.lf-grid > :not(.lf-rail) {
+  grid-column: -2;
+  grid-row: 1;
+}
+.lf-rail {
+  display: none;
+}
+
+@media (min-width: 64rem) {
+  #wsheet {
+    --lf-rail-w: 18rem;
+  }
+  #wsheet[open] {
+    transition:
+      translate 0.28s ease,
+      max-width 0.28s ease,
+      overlay 0.28s ease allow-discrete,
+      display 0.28s ease allow-discrete;
+  }
+  #wsheet[data-outline='some'] {
+    max-width: calc(64rem + var(--lf-rail-w));
+  }
+  /* Between 64rem and the room for both columns, the text column gives way —
+     there is nothing to pin it to. */
+  #wsheet[data-outline='some'] .lf-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, calc(100% - var(--lf-rail-w)));
+  }
+  #wsheet[data-outline='some'] .lf-rail {
+    display: flex;
+  }
+  /* On another tab the column has nothing to point at. The sheet stays wide, so
+     the tabs above do not jump on every switch. */
+  #wsheet .lf-grid:has(> #ws-panel-doc[hidden]) .lf-rail {
+    display: none;
+  }
+}
+/* Room for both (84rem, not 82: the window's own scrollbar is inside a media
+   query's width and outside the sheet's). The text column is PINNED: always
+   the width the sheet's text had before the column came — 64rem, less the
+   sheet's 1px border and the scroller's own scrollbar (`--lf-sb`, measured,
+   because Windows draws one and a Mac does not). Two columns with or without
+   an outline, so the column's going is as still as its coming: without one,
+   the pinned column is the whole sheet and the first is zero wide. */
+@media (min-width: 84rem) {
+  #wsheet .lf-grid,
+  #wsheet[data-outline='some'] .lf-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, calc(64rem - 1px - var(--lf-sb, 0px)));
+  }
+}
+
+/* ── The rail ─────────────────────────────────────────────────────────────── */
+.lf-rail {
+  grid-column: 1;
+  grid-row: 1;
+  /* A fixed width with its right edge on the text column: while the sheet
+     sweeps open, the column is narrower than this, and the rail's left part is
+     beyond the sheet's left edge — clipped, then revealed. A percentage margin
+     on a grid item is a share of its grid area, so this is "area − rail",
+     negative mid-sweep and zero once open. */
+  width: var(--lf-rail-w, 18rem);
+  margin-left: calc(100% - var(--lf-rail-w, 18rem));
+  /* Sticky inside the document's own scroller, so it stays put while the piece
+     moves under it; its own box scrolls when the outline is longer than the
+     screen. The find field sits ABOVE that box, so it never scrolls away. */
+  position: sticky;
+  top: 0;
+  align-self: start;
+  flex-direction: column;
+  height: var(--lf-h, 70vh);
+  border-right: 1px solid var(--color-base-300);
+  font-family: var(--font-sans);
+}
+.lf-grid > #ws-panel-doc {
+  /* The landing wash is positioned against this. */
+  position: relative;
+}
+.lf-rail-head {
+  flex-shrink: 0;
+  padding: 1.25rem 1rem 0.5rem 1.25rem;
+}
+.lf-rail-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-whisper);
+}
+.lf-all,
+.lf-tools-find {
+  margin-left: auto;
+}
+.lf-all {
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 0.72rem;
+  color: var(--text-faint);
+}
+.lf-all:hover {
+  color: var(--color-base-content);
+}
+/* What a move just did ("Moved “Notes”", "Already first"), in the place of the
+   word "Outline" for a few seconds — see `announce`. */
+.lf-say {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.lf-say:not(:empty) ~ .lf-tools-outline {
+  display: none;
+}
+.lf-rail-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.25rem 0.75rem 2rem 0.75rem;
+  scrollbar-width: thin;
+}
+
+/* ── Find: results in place of the tree ──────────────────────────────────── */
+.lf-rail[data-mode='find'] .lf-list,
+.lf-rail[data-mode='find'] .lf-tools-outline,
+.lf-rail[data-mode='find'] .lf-all,
+.lf-rail[data-mode='find'] .lf-focus,
+.lf-rail:not([data-mode='find']) .lf-tools-find {
+  display: none;
+}
+.lf-tools-find {
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Focus ────────────────────────────────────────────────────────────────── */
+.lf-focus {
+  display: grid;
+  place-items: center;
+  width: 1.45rem;
+  height: 1.3rem;
+  border-radius: var(--radius-field);
+  font-size: 0.85rem;
+  color: var(--text-whisper);
+}
+.lf-focus:hover {
+  color: var(--color-base-content);
+  background: color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}
+.lf-focus[aria-pressed='true'] {
+  color: var(--color-primary);
+  background: color-mix(in oklab, var(--color-primary) 12%, transparent);
+}
+
+/* ── Moving a section ─────────────────────────────────────────────────────── */
+/* The grip: the house's ⋮⋮ (constellations, the composer), shown on hover only
+   and taking no width — the rail is narrow, and a column reserved for a grip
+   on every row would push every heading right for a gesture you make now and
+   then. The whole row drags; the grip says that it can. */
+.lf-row[draggable='true'] {
+  position: relative;
+}
+/* The glyph is CSS, not text: as text it became part of the row's name —
+   "Notes⋮⋮" to a screen reader, and to anything reading the outline. */
+.lf-grip::before {
+  content: '⋮⋮';
+}
+.lf-grip {
+  position: absolute;
+  right: 0.15rem;
+  top: 0.3rem;
+  font-size: 0.7rem;
+  letter-spacing: -0.1em;
+  color: var(--text-whisper);
+  cursor: grab;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+@media (hover: hover) {
+  .lf-row[draggable='true']:hover > .lf-grip {
+    opacity: 1;
+  }
+}
+.lf-row.is-dragging {
+  opacity: 0.4;
+}
+/* Where a dragged section will land, indented to the level it keeps. */
+.lf-drop {
+  position: absolute;
+  left: calc(0.75rem + 1.25rem + var(--depth, 0) * 0.9rem);
+  right: 0.75rem;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--color-primary);
+  pointer-events: none;
+}
+.lf-drop::before {
+  /* A dot at the start, so the line reads as an insertion point rather than a
+     rule, and its indent says the level the section keeps. */
+  content: '';
+  position: absolute;
+  left: -3px;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+.lf-drop[hidden] {
+  display: none;
+}
+
+/* ── Landing ──────────────────────────────────────────────────────────────── */
+#wsheet #ws-editor .tiptap-doc > * {
+  /* 3.5rem, not 1.5: the caret placed at the end of a jump must already clear
+     `keepCaretClear`'s margin (scripts/caret-reveal.ts — 1.5 caret-heights,
+     ~45px for an H3) or the helper nudges the page the moment it lands. See
+     `jumpTo` in scripts/editor-outline.ts. */
+  scroll-margin-top: 3.5rem;
+}
