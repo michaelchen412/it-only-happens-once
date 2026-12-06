@@ -12,6 +12,7 @@
   where it was, with no interception.
 */
 import { Icon } from 'astro-icon/components';
+import ContentsFind from './ContentsFind.astro';
 import '../styles/outline.css';
 import '../styles/contents.css';
 
@@ -20,8 +21,12 @@ interface Props {
   title?: string;
   /** A book read a chapter per page: the work's whole read time (plan 47 D4). */
   total?: string;
+  /** A book read a chapter per page: find in it (`ContentsFind`). */
+  find?: boolean;
 }
-const { surface, title = '', total } = Astro.props;
+const { surface, title = '', total, find = false } = Astro.props;
+// As ContentsRail: the sheet's carry the total and the find for any book it opens.
+const sheet = surface === 'sheet';
 ---
 
 <dialog class="drawer-dialog lfr-drawer" id={`lfr-drawer-${surface}`} aria-label="Contents" data-lfr-drawer={surface}>
@@ -35,8 +40,16 @@ const { surface, title = '', total } = Astro.props;
     </button>
   </div>
   <button type="button" class="lfr-work" data-lfr-start title="Go to the beginning">{title}</button>
-  {total && <p class="lfr-total">{total}</p>}
+  {
+    (total || sheet) && (
+      <p class="lfr-total" hidden={!total}>
+        {total}
+      </p>
+    )
+  }
+  {(find || sheet) && <ContentsFind hidden={!find} />}
   <div class="lfr-drawer-body" data-lf-scrollbox>
     <ol class="lf-list" data-lfr-list></ol>
+    {(find || sheet) && <div class="lf-hits" data-lfr-hits hidden />}
   </div>
 </dialog>

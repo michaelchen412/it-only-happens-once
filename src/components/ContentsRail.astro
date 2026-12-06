@@ -12,6 +12,7 @@
   ids and all, so there is nothing a second copy of them as data would add.
 */
 import { Icon } from 'astro-icon/components';
+import ContentsFind from './ContentsFind.astro';
 import '../styles/outline.css';
 import '../styles/contents.css';
 
@@ -21,8 +22,17 @@ interface Props {
   title?: string;
   /** A book read a chapter per page: the work's whole read time (plan 47 D4). */
   total?: string;
+  /** A book read a chapter per page: find in it (`ContentsFind`). */
+  find?: boolean;
 }
-const { surface, title = '', total } = Astro.props;
+const { surface, title = '', total, find = false } = Astro.props;
+/*
+  The reading sheet's contents serve every piece it opens, so they always
+  carry the total and the find — hidden, and shown while a book read a chapter
+  per page is open (`scripts/reading-contents.ts`). The page's carry them only
+  for a book.
+*/
+const sheet = surface === 'sheet';
 /*
   ⚠ THE FOLD POINTS THE WAY THE FOLD GOES, so it differs by surface (Michael,
   2026-12-05: "does it make sense that the icon … is facing left when it moves
@@ -48,9 +58,17 @@ const fold = surface === 'sheet' ? 'ph:caret-line-right' : 'ph:caret-line-left';
     </div>
     {/* The work, and the way to its beginning (plan 47 · R1). */}
     <button type="button" class="lfr-work" data-lfr-start title="Go to the beginning">{title}</button>
-    {total && <p class="lfr-total">{total}</p>}
+    {
+      (total || sheet) && (
+        <p class="lfr-total" hidden={!total}>
+          {total}
+        </p>
+      )
+    }
+    {(find || sheet) && <ContentsFind hidden={!find} />}
     <div class="lfr-rail-body" data-lf-scrollbox>
       <ol class="lf-list" data-lfr-list></ol>
+      {(find || sheet) && <div class="lf-hits" data-lfr-hits hidden />}
     </div>
   </div>
 </nav>

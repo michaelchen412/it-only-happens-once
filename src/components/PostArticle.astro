@@ -22,8 +22,8 @@ import { Icon } from 'astro-icon/components';
 import Timestamp from './Timestamp.astro';
 import FragmentStrip from './FragmentStrip.astro';
 import { enhanceEssayImages } from '../lib/essay-images';
-import { renderMarkdown } from '../lib/markdown';
 import { hasContents } from '../lib/book';
+import { bookData, essayPage, readingHtml, type EssayPageView } from '../lib/chapter-page';
 import { embedForUrl } from '../lib/media';
 import type { WritingItem } from '../lib/blog';
 
@@ -47,22 +47,43 @@ interface Props {
    */
   contents?: boolean;
   /**
-   * A chapter on its own page (plan 47, phase B). `item` is then the chapter —
-   * its title, its text without its own heading, its read time — and this
-   * says what it is a chapter OF:
-   *   · `work` and `place` make the running head above the title, "A Small
-   *     Book · 3 of 12" (Michael, 2026-12-04: *"have the primary title not be
-   *     the work but the chapter itself, and have a small subtitle to show
-   *     what work it's part of"*); `place` is empty for the opening and the
-   *     notes, which are not numbered chapters;
-   *   · `id` is the chapter heading's own anchor, now on the title;
-   *   · `headingIds` are the ids its headings have in the WHOLE piece.
-   * The opening keeps the work's title and has no running head (`work` unset).
+   * Which page of the piece this is (`lib/chapter-page.ts`) — given by the
+   * permalink routes, which need it for the tab's title too. Everywhere else
+   * it is worked out here, as the FIRST page: a book read a chapter per page
+   * (plan 47, phase B) puts only its first page in the feed's template and in
+   * a suite's (D2), and the reading sheet fetches the rest as they are turned
+   * to. A piece read whole is its one page, exactly as before.
    */
-  chapter?: { work?: string; place: string; id?: string; headingIds: readonly string[] };
+  view?: EssayPageView;
 }
-const { item, linkTitle = false, share = true, chapter } = Astro.props;
-const contents = Astro.props.contents ?? hasContents(item.bodyMarkdown);
+const { item: work, linkTitle = false, share = true } = Astro.props;
+const view = Astro.props.view ?? essayPage(work, 0);
+/*
+  On a chapter's page, `item` is the CHAPTER — its title, its text without its
+  own heading, its read time — and `chapter` says what it is a chapter OF:
+    · `work` and `place` make the running head above the title, "A Small
+      Book · 3 of 12" (Michael, 2026-12-04: *"have the primary title not be
+      the work but the chapter itself, and have a small subtitle to show what
+      work it's part of"*); `place` is empty for the opening and the notes,
+      which are not numbered chapters;
+    · `id` is the chapter heading's own anchor, now on the title;
+    · `headingIds` are the ids its headings have in the WHOLE piece.
+  The opening keeps the work's title and has no running head (`work` unset).
+*/
+const item = view.shown;
+const chapter = view.chapter;
+/*
+  ⚠ A BOOK READ A CHAPTER PER PAGE ALWAYS HAS ITS CONTENTS (plan 47 D3): there
+  they are the only way to reach chapter 3 without passing through 2, however
+  few headings each page has. A piece read whole has them from five headings
+  up.
+*/
+const contents = Astro.props.contents ?? (view.paged || hasContents(work.bodyMarkdown));
+// What the contents need that this page does not show — see `BookData`.
+const book = bookData(work, view);
+const bookJson = book ? JSON.stringify(book).replace(/</g, '\\u003c') : undefined;
+const prev = book && view.k > 0 ? view.k - 1 : -1;
+const next = book && view.k < view.paths.length - 1 ? view.k + 1 : -1;
 // The sanitizer already gave every image its lazy/decoding/dimensions; this
 // pass adds srcset through the image service (plan 43 §5), and it lives HERE
 // because PostArticle is the one renderer every essay passes through — the
@@ -71,9 +92,7 @@ const contents = Astro.props.contents ?? hasContents(item.bodyMarkdown);
 //
 // `headingIds`: every top-level heading carries its name (`#3-inheritance`),
 // for a section link and for the contents to jump to — see `lib/book.ts`.
-const bodyHtml = await enhanceEssayImages(
-  renderMarkdown(item.bodyMarkdown, { headingIds: chapter ? chapter.headingIds : true }),
-);
+const bodyHtml = await enhanceEssayImages(readingHtml(view));
 
 // The piece's music (ADR 0044): *this goes with this piece*. It sits at the
 // HEAD, below the title block and above the prose — "press play, then read",
@@ -102,7 +121,7 @@ const pairedEmbed = item.music ? embedForUrl(item.music) : null;
 const pairedTitle = `Music for ${item.title}`;
 ---
 
-<article class="post-article">
+<article class="post-article" data-book={bookJson}>
   {
     chapter?.work && (
       <p class="lfr-of-work">
@@ -233,6 +252,48 @@ const pairedTitle = `Music for ${item.title}`;
         precision={item.precision}
         shareLabel="Share this piece"
       />
+    )
+  }
+  {
+    /* THE TURN, a chapter per page: the next page is one click from where this
+       one ends — the way a book has a next page, rather than sending a reader
+       back up to the contents. Links, not buttons: each page is a real
+       address, and a reader may open the next in a new tab. The opening is
+       named by the work, never "Opening", a word the author never wrote.
+
+       ⚠ IN THE ARTICLE, SO IT TRAVELS WITH IT. The reading sheet shows the
+       article alone (a template's, or one lifted out of a fetched page), and
+       a turn left in the page around it would not come along. `data-read`
+       makes each one a turn IN the sheet when there is one (Reader.astro
+       fetches `/blog/<that>`); on the permalink no Reader listens, and the
+       href is the turn. */
+    book && (
+      <nav class="lfr-turn" aria-label="Chapters">
+        {prev >= 0 ? (
+          <a href={view.paths[prev]} data-read={view.reads[prev]} class="lfr-turn-btn" rel="prev">
+            <span class="lfr-turn-dir">
+              <span class="lfr-turn-arrow" aria-hidden="true">
+                ←
+              </span>{' '}
+              Previous
+            </span>
+            <span class="lfr-turn-title">{view.names[prev]}</span>
+          </a>
+        ) : (
+          <span class="lfr-turn-btn" aria-hidden="true" />
+        )}
+        {next >= 0 && (
+          <a href={view.paths[next]} data-read={view.reads[next]} class="lfr-turn-btn lfr-turn-next" rel="next">
+            <span class="lfr-turn-dir">
+              Next{' '}
+              <span class="lfr-turn-arrow" aria-hidden="true">
+                →
+              </span>
+            </span>
+            <span class="lfr-turn-title">{view.names[next]}</span>
+          </a>
+        )}
+      </nav>
     )
   }
 </article>

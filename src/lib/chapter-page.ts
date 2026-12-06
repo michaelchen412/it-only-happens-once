@@ -12,7 +12,7 @@
 
 import { bookOf, chapterPlace, partHeadingIds, partPath, readsInChapters, type Book, type OutlineRow } from './book';
 import type { WritingItem } from './blog';
-import { readingMinutes } from './markdown';
+import { readingMinutes, renderMarkdown } from './markdown';
 
 export interface EssayPageView {
   /** What PostArticle renders: the whole piece, or one page of it. */
@@ -24,6 +24,13 @@ export interface EssayPageView {
   k: number;
   /** Every page's address, in order — empty when the piece is read whole. */
   paths: string[];
+  /**
+   * Every page as the reading sheet names it (`data-read`, `#read=…`): its
+   * address under `/blog/` — `work` for the first page, `work/chapter` for
+   * the rest. Reader.astro fetches `/blog/<that>`, so a page turned in the
+   * sheet is the very page a link to it opens.
+   */
+  reads: string[];
   /** What Previous / Next call a page: its chapter, or — for the opening — the work. */
   names: string[];
   /** PostArticle's `chapter`, on a page that is a chapter. */
@@ -35,12 +42,13 @@ export interface EssayPageView {
 export function essayPage(item: WritingItem, k = 0): EssayPageView {
   const book = bookOf(item.bodyMarkdown);
   const paged = readsInChapters(item.readerFormat, book);
-  if (!paged) return { shown: item, paged, book, k: 0, paths: [], names: [], rows: book.outline };
+  if (!paged) return { shown: item, paged, book, k: 0, paths: [], reads: [], names: [], rows: book.outline };
 
   const at = Math.min(Math.max(0, k), book.parts.length - 1);
   const part = book.parts[at];
   const own = part.opening ? undefined : book.outline.find((r) => r.ch === at && r.level === book.top);
   const last = at === book.parts.length - 1;
+  const paths = book.parts.map((_, j) => partPath(item.slug, book, j));
   return {
     shown: {
       ...item,
@@ -57,7 +65,8 @@ export function essayPage(item: WritingItem, k = 0): EssayPageView {
     paged,
     book,
     k: at,
-    paths: book.parts.map((_, j) => partPath(item.slug, book, j)),
+    paths,
+    reads: paths.map((p) => p.slice('/blog/'.length)),
     names: book.parts.map((p) => (p.opening ? item.title : p.title)),
     chapter: {
       // The opening keeps the work's title, so it needs no running head.
@@ -76,4 +85,48 @@ export function totalTime(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return m ? `${h} hr ${m} min` : `${h} hr`;
+}
+
+/**
+ * A page's text as HTML — what PostArticle puts in `.reading`, and what find's
+ * index is made of (`/blog/[slug]/pages.json`). ONE function, so the blocks a
+ * reader's find searches are the blocks on the page, and a match's place in
+ * one is its place in the other. The heading ids are the whole piece's, on
+ * every page (`partHeadingIds`).
+ */
+export function readingHtml(view: EssayPageView): string {
+  return renderMarkdown(view.shown.bodyMarkdown, { headingIds: view.chapter ? view.chapter.headingIds : true });
+}
+
+/**
+ * What a book's contents need that its page does not show (`data-book` on the
+ * article): every page's headings, address and sheet name, which one this is,
+ * and the work's own name and length. The article carries it, not the page
+ * around it, so it travels wherever the article does — into the feed's
+ * template and out of a fetch into the reading sheet.
+ */
+export interface BookData {
+  /** The work's title — the head of the contents, which on a chapter's page is not the h1. */
+  title: string;
+  /** The work's whole read time (D4): "4 hr 10 min in all". */
+  total: string;
+  /** The level of the book's chapter headings. */
+  top: number;
+  rows: OutlineRow[];
+  ch: number;
+  paths: string[];
+  reads: string[];
+}
+
+export function bookData(item: WritingItem, view: EssayPageView): BookData | undefined {
+  if (!view.paged) return undefined;
+  return {
+    title: item.title,
+    total: `${totalTime(item.readMinutes)} in all`,
+    top: view.book.top,
+    rows: view.rows,
+    ch: view.k,
+    paths: view.paths,
+    reads: view.reads,
+  };
 }

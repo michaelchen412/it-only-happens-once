@@ -13,7 +13,7 @@ import { getQuoteNeighbourhoods, type QuotePage, type QuoteSeed } from './quote-
 import { excerpt, readingMinutes } from './markdown';
 import { noted, required } from './read-log';
 import { revealOf } from './provenance';
-import type { ReaderFormat } from './book';
+import { asReaderFormat, type ReaderFormat } from './book';
 
 type DB = ReturnType<typeof createSupabaseServerClient>;
 
@@ -220,7 +220,7 @@ export async function listWriting(
   let query = supabase
     .from('fragments')
     .select(
-      `id, slug, title, body, excerpt, occurred_at, updated_at, published_at, date_precision, fragment_subjects(subjects(name, slug)), music_url`,
+      `id, slug, title, body, excerpt, occurred_at, updated_at, published_at, date_precision, fragment_subjects(subjects(name, slug)), music_url, reader_format`,
       { count: 'exact' },
     )
     .eq('type', 'writing')
@@ -251,6 +251,9 @@ export async function listWriting(
       readMinutes: readingMinutes(r.body),
       subjects: subjectsOf(r, opts.subjectRank),
       music: r.music_url ?? null,
+      // The feed's template carries a book's FIRST PAGE only (plan 47 D2) —
+      // PostArticle needs to know it is one.
+      readerFormat: asReaderFormat(r.reader_format),
     };
   });
 
@@ -468,7 +471,7 @@ export async function getWritingBySlug(
     readMinutes: readingMinutes(r.body),
     subjects: subjectsOf(r),
     music: r.music_url ?? null,
-    readerFormat: r.reader_format === 'chapters' ? 'chapters' : 'whole',
+    readerFormat: asReaderFormat(r.reader_format),
   };
 }
 

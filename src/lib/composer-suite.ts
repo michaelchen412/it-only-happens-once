@@ -14,6 +14,7 @@
 import { excerpt, readingMinutes } from './markdown';
 import { revealOf } from './provenance';
 import type { SubjectRef } from './blog';
+import { asReaderFormat } from './book';
 import type { SuiteItem } from './constellations';
 import { publicShapeHint, suiteHints } from './suite-shape';
 import { FRAGMENT_TYPES, type FragmentType } from './fragments-display';
@@ -40,6 +41,8 @@ export type PlacedFragment = {
   fragment_subjects: { subjects: SubjectRef | null }[] | null;
   /** The essay's music (ADR 0044) — the admin read selects it for the Reader. */
   music_url: string | null;
+  /** How readers get it (plan 47) — a book's Reader template is its first page. */
+  reader_format: string | null;
 };
 
 /** A `fragment_constellations` row, joined to its fragment. */
@@ -149,6 +152,7 @@ export function buildSuite(placements: Placement[] | null, allLinks: Link[] | nu
               // travel here too — this is the construction site plan 04's
               // Piece 1 missed, and it is still the easy one to forget.
               music: f.music_url ?? null,
+              readerFormat: asReaderFormat(f.reader_format),
             },
           };
 

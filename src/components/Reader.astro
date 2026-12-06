@@ -84,8 +84,8 @@ interface Props {
    * The contents of a long piece opened here (plan 47): a rail beside the text
    * on a wide screen, a sheet from the left on a narrow one. On by default —
    * every essay this sheet shows is a PostArticle, which offers them from five
-   * headings up. Off only for the long-form lab, whose chapter harness brings
-   * its own until chapters ship (phase B).
+   * headings up, and for a book read a chapter per page always. Off only for
+   * the long-form lab, whose chapter harness brings its own.
    */
   contents?: boolean;
 }
@@ -233,10 +233,19 @@ const { returnLabel, room, contents = true } = Astro.props;
     return document.querySelector(`template[data-reader-content="${CSS.escape(slug)}"]`);
   }
 
+  /**
+   * What the sheet is showing, as an address: `/blog/<slug>`. ⚠ A "SLUG" HERE
+   * MAY BE `work/chapter` — a page of a book read a chapter per page (plan
+   * 47, phase B), whose turns and contents name each page by its address
+   * under `/blog/` (`lib/chapter-page.ts` · `reads`). Encoded a segment at a
+   * time, so the `/` stays a path.
+   */
+  const pathOf = (slug: string) => `/blog/${slug.split('/').map(encodeURIComponent).join('/')}`;
+
   async function fetchArticle(slug: string): Promise<Node | null> {
     try {
       const room = reader()?.dataset.readerRoom;
-      const url = `/blog/${encodeURIComponent(slug)}${room ? `?in=${encodeURIComponent(room)}` : ''}`;
+      const url = `${pathOf(slug)}${room ? `?in=${encodeURIComponent(room)}` : ''}`;
       const res = await fetch(url, { headers: { Accept: 'text/html' } });
       if (!res.ok) return null;
       // DOMParser rather than innerHTML on a live node: the document it builds is
@@ -341,7 +350,7 @@ const { returnLabel, room, contents = true } = Astro.props;
       // No template on this page AND the permalink would not answer — a deleted
       // post, or a bad hash. Send them to the canonical URL, which will say so
       // properly rather than leaving an empty sheet open.
-      location.replace(`/blog/${slug}`);
+      location.replace(pathOf(slug));
     }
   }
 
@@ -485,6 +494,19 @@ const { returnLabel, room, contents = true } = Astro.props;
   // unhandled rejection is impossible — `fetchArticle` catches its own — so the
   // marker is here to say the floating promise is intended rather than missed.
   window.addEventListener('hashchange', () => void sync());
+  /*
+    A page of a book turned FROM ITS CONTENTS (scripts/reading-contents.ts).
+    A turn at the foot of the page is a `data-read` link inside the sheet and
+    hops on its own (the click handler above); a row in the contents may be
+    in the phone's sheet of contents, which is NOT inside this dialog, so it
+    asks here instead. Always a hop — replacing the entry, as every move
+    within an open sheet does — and only while the sheet is open.
+  */
+  document.addEventListener('reader:turn', (e) => {
+    const slug = (e as CustomEvent<string>).detail;
+    const d = reader();
+    if (slug && d?.open && !d.dataset.closing) void goTo(slug, true);
+  });
   // Deep links + view-transition navigation: reconcile on arrival.
   document.addEventListener('astro:page-load', () => {
     openedViaTrigger = false;

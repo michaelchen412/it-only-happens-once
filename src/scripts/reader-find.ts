@@ -1,5 +1,5 @@
-// Find, for a reader of a book read a chapter per page (docs/plans/47 · step 2).
-// Client-side.
+// Find, for a reader of a book read a chapter per page (docs/plans/47 · step 2,
+// shipped in phase B). Client-side.
 //
 // THE PROBLEM IT ANSWERS: a chapter per page means the browser's own find only
 // sees the chapter on screen — a reader looking for the passage about "the
@@ -14,19 +14,19 @@
 // everything, and a second find field would be a second answer to a solved
 // question.
 //
-// ⚠ THE INDEX IS THE PAGE'S OWN RENDERING OF EVERY CHAPTER. The reader sheet's
-// templates (`template[data-reader-content="lab-piece~k"]`) hold each chapter
-// as PostArticle renders it, so the blocks searched are the blocks shown, and
-// a match's place in chapter k's template is its place on chapter k's page.
-// That is free in the lab, which renders them anyway; shipped, it would be an
-// index the server sends (or fetches on first use) — a book's whole text is
-// not something every chapter page should carry.
+// ⚠ THE INDEX IS EVERY PAGE'S OWN RENDERING, so the blocks searched are the
+// blocks shown, and a match's place in page k's index is its place on page
+// k. Shipped, it is fetched ON FIRST USE (`/blog/<work>/pages.json`, rendered
+// by the one function PostArticle uses — `readingHtml`): a book's whole text
+// is not something every chapter page, or the feed's template, should carry
+// for a field most readers never touch (plan 47 D2). The lab hands over its
+// templates instead. Either way it is `FindHost.index`'s to say.
 
-import { MIN_SEARCH } from '../../../lib/search-highlight';
-import type { OutlineRow } from '../../../lib/book';
-import { renderHits, type Match } from '../../../scripts/editor-outline';
-import { glide, keepInBox } from '../../../scripts/outline-tree';
-import type { ReadingOutline, Surface } from '../../../scripts/reading-outline';
+import { MIN_SEARCH } from '../lib/search-highlight';
+import type { OutlineRow } from '../lib/book';
+import { renderHits, type Match } from './editor-outline';
+import { glide, keepInBox } from './outline-tree';
+import type { ReadingOutline, Surface } from './reading-outline';
 
 /** A match, and where it is on its chapter's page. */
 export interface ReaderMatch extends Match {
@@ -122,7 +122,13 @@ export interface FindUI {
 export interface FindHost {
   rows: OutlineRow[];
   top: number;
-  parts: number;
+  /**
+   * Every page's text as rendered — each page's `.reading`, in order. Asked
+   * once, on the first search (or the first focus of the field, so the
+   * answer is usually in by the time a word is typed); a failure is asked
+   * again on the next search.
+   */
+  index: () => Promise<Element[]>;
   /** The chapter on screen. */
   ch: () => number;
   /** The outline on screen — its entries name the results' groups. */
@@ -141,57 +147,87 @@ export class ReaderFind {
   /** The term as searched: trimmed, lower-cased. */
   private needle = '';
   private index: Block[][] | null = null;
+  private loading: Promise<void> | null = null;
   private frame = 0;
+  /**
+   * The fields outlive a finder: the reading sheet's contents are made once
+   * and serve every book it opens, each with a finder of its own. Everything
+   * this adds to them comes off with it (`destroy`).
+   */
+  private ac = new AbortController();
 
   constructor(
     private uis: FindUI[],
     private host: FindHost,
   ) {
     for (const ui of uis) {
-      ui.field.addEventListener('input', () => {
-        this.term = ui.field.value;
-        for (const o of this.uis) if (o !== ui) o.field.value = ui.field.value;
-        cancelAnimationFrame(this.frame);
-        this.frame = requestAnimationFrame(() => this.run());
-      });
-      ui.field.addEventListener('keydown', (e) => {
-        // Escape with a term clears it — and only it; the page (or the
-        // phone's sheet, through `swallowedEscape`) stays as it is.
-        if (e.key === 'Escape' && ui.field.value) {
-          e.preventDefault();
-          this.set('');
-          this.swallowedEscape = true;
-          setTimeout(() => (this.swallowedEscape = false));
-          return;
-        }
-        if (e.key === 'Enter') {
-          e.preventDefault();
+      const signal = this.ac.signal;
+      ui.field.addEventListener('focus', () => void this.load(), { signal });
+      ui.field.addEventListener(
+        'input',
+        () => {
+          this.term = ui.field.value;
+          for (const o of this.uis) if (o !== ui) o.field.value = ui.field.value;
           cancelAnimationFrame(this.frame);
-          if (this.needle !== this.term.trim().toLowerCase()) this.run(); // typed and pressed Enter in one frame
-          this.step(e.shiftKey ? -1 : 1);
-        }
-      });
-      ui.clear.addEventListener('click', () => {
-        this.set('');
-        ui.field.focus();
-      });
-      ui.hits.addEventListener('click', (e) => {
-        const b = (e.target as Element).closest<HTMLElement>('.lf-hit');
-        if (b) this.go(Number(b.dataset.n));
-      });
+          this.frame = requestAnimationFrame(() => this.run());
+        },
+        { signal },
+      );
+      ui.field.addEventListener(
+        'keydown',
+        (e) => {
+          // Escape with a term clears it — and only it; the page (or the
+          // phone's sheet, through `swallowedEscape`) stays as it is.
+          if (e.key === 'Escape' && ui.field.value) {
+            e.preventDefault();
+            this.set('');
+            this.swallowedEscape = true;
+            setTimeout(() => (this.swallowedEscape = false));
+            return;
+          }
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            cancelAnimationFrame(this.frame);
+            if (this.needle !== this.term.trim().toLowerCase()) this.run(); // typed and pressed Enter in one frame
+            this.step(e.shiftKey ? -1 : 1);
+          }
+        },
+        { signal },
+      );
+      ui.clear.addEventListener(
+        'click',
+        () => {
+          this.set('');
+          ui.field.focus();
+        },
+        { signal },
+      );
+      ui.hits.addEventListener(
+        'click',
+        (e) => {
+          const b = (e.target as Element).closest<HTMLElement>('.lf-hit');
+          if (b) this.go(Number(b.dataset.n));
+        },
+        { signal },
+      );
     }
   }
 
-  /** Every chapter's blocks, built on the first search. */
-  private blocks(): Block[][] {
-    if (this.index) return this.index;
-    this.index = [];
-    for (let k = 0; k < this.host.parts; k++) {
-      const tpl = document.querySelector<HTMLTemplateElement>(`template[data-reader-content="lab-piece~${k}"]`);
-      const reading = tpl?.content.querySelector('.reading');
-      this.index.push(reading ? sectioned(reading, this.host.rows, this.host.top, k) : []);
-    }
-    return this.index;
+  /** Every page's blocks, asked for once — and again after a failure. */
+  private load(): Promise<void> {
+    if (this.index) return Promise.resolve();
+    this.loading ??= this.host
+      .index()
+      .then((pages) => {
+        this.index = pages.map((reading, k) => sectioned(reading, this.host.rows, this.host.top, k));
+      })
+      .catch(() => {
+        /* said by `run`, which finds no index; the next search asks again */
+      })
+      .finally(() => {
+        this.loading = null;
+      });
+    return this.loading;
   }
 
   /** The current chapter's blocks AS DRAWN — what a match's range is made in. */
@@ -211,14 +247,33 @@ export class ReaderFind {
     return this.needle.length >= MIN_SEARCH;
   }
 
-  /** Search the book for the term in the field, and draw the results. */
+  /**
+   * Search the book for the term in the field, and draw the results. The
+   * first search waits for the index; it says so meanwhile, and says so if
+   * the book could not be fetched rather than reporting "no matches" for a
+   * search that never ran.
+   */
   run(): void {
     this.needle = this.term.trim().toLowerCase();
     this.matches = [];
     this.hit = -1;
-    if (this.finding) {
+    if (this.finding && !this.index) {
+      for (const ui of this.uis) {
+        ui.root.toggleAttribute('data-finding', true);
+        ui.hits.hidden = true;
+        ui.count.textContent = 'Searching the book…';
+      }
+      const asked = this.needle;
+      void this.load().then(() => {
+        if (this.needle !== asked) return; // typed on; that search will run itself
+        if (this.index) return this.run();
+        for (const ui of this.uis) ui.count.textContent = 'Could not search this book just now. Try again.';
+      });
+      return;
+    }
+    if (this.finding && this.index) {
       let n = 0;
-      this.blocks().forEach((blocks, ch) =>
+      this.index.forEach((blocks, ch) =>
         blocks.forEach((bl, b) => {
           const hay = bl.text.toLowerCase();
           for (let i = hay.indexOf(this.needle); i !== -1; i = hay.indexOf(this.needle, i + this.needle.length)) {
@@ -284,13 +339,16 @@ export class ReaderFind {
   /**
    * Arriving on a chapter page to show its match `qi` for `term` — the other
    * half of `turn`. The field keeps the term, so opening the contents shows
-   * the results with this one marked.
+   * the results with this one marked. (On a new page the index is asked for
+   * again — the browser's cache usually has it.)
    */
   arrive(term: string, qi: number): void {
-    this.set(term);
-    const ch = this.host.ch();
-    const n = this.matches.findIndex((m) => m.part === ch);
-    if (n >= 0) this.go(n + Math.max(0, qi), true);
+    void this.load().then(() => {
+      this.set(term);
+      const ch = this.host.ch();
+      const n = this.matches.findIndex((m) => m.part === ch);
+      if (n >= 0) this.go(n + Math.max(0, qi), true);
+    });
   }
 
   /** The current chapter is new (the sheet hopped): repaint its marks, keep the results. */
@@ -332,8 +390,18 @@ export class ReaderFind {
     CSS.highlights.set('lf-current', cur);
   }
 
+  /** Off the fields, which stay: their listeners, their term and their results. */
   destroy(): void {
     cancelAnimationFrame(this.frame);
+    this.ac.abort();
+    this.needle = '';
+    for (const ui of this.uis) {
+      ui.field.value = '';
+      ui.root.removeAttribute('data-finding');
+      ui.hits.hidden = true;
+      ui.hits.replaceChildren();
+      ui.count.textContent = '';
+    }
     if ('highlights' in CSS) {
       CSS.highlights.delete('lf-match');
       CSS.highlights.delete('lf-current');

@@ -1,14 +1,15 @@
 ---
 /*
-  EssayPage — an essay's permalink frame: the way back, the article, the
-  contents beside it, and — for a book read a chapter per page — the turn to
-  the next page at its foot. Shared by `/blog/[slug]` (the whole piece, or its
-  first page) and `/blog/[slug]/[chapter]` (every other page), so the two can
-  never drift into looking like different sites (plan 47, phase B).
+  EssayPage — an essay's permalink frame: the way back, the article and the
+  contents beside it. Shared by `/blog/[slug]` (the whole piece, or its first
+  page) and `/blog/[slug]/[chapter]` (every other page), so the two can never
+  drift into looking like different sites (plan 47, phase B).
 
   The view — which page, what it shows — is `lib/chapter-page.ts`'s, decided
   by the route and passed in, because the route also needs it for the tab's
-  title.
+  title. What a page of a book carries for its contents (`data-book`) and the
+  turn to the next page are the ARTICLE's (PostArticle), so they travel with it
+  into the reading sheet; this frame only holds the contents' shells.
 */
 import { Icon } from 'astro-icon/components';
 import PostArticle from './PostArticle.astro';
@@ -24,27 +25,12 @@ interface Props {
   view: EssayPageView;
 }
 const { item, view } = Astro.props;
-const { shown, paged, k, paths, names } = view;
 
-/*
-  ⚠ A BOOK READ A CHAPTER PER PAGE ALWAYS HAS ITS CONTENTS (plan 47 D3): there
-  they are the only way to reach chapter 3 without passing through 2, however
-  few headings each page has. A piece read whole has them from five headings
-  up — the same test PostArticle makes for its icon.
-*/
-const contents = paged || hasContents(item.bodyMarkdown);
+// The same rule PostArticle makes for its icon (D3): a book read a chapter per
+// page always; a piece read whole from five headings up.
+const contents = view.paged || hasContents(item.bodyMarkdown);
 // D4: a page's own read time is under its title; the work's is here.
-const total = paged ? `${totalTime(item.readMinutes)} in all` : undefined;
-/*
-  What the contents need that the page does not show: every page's headings
-  and every page's address, so a row in another chapter can go there. Only for
-  a book read a chapter per page — read whole, the rows are read off the
-  rendered headings (ADR 0045), and a second copy would be a second thing to
-  keep in step.
-*/
-const bookData = paged ? JSON.stringify({ rows: view.rows, ch: k, paths }).replace(/</g, '\\u003c') : undefined;
-const prev = paged && k > 0 ? k - 1 : -1;
-const next = paged && k < paths.length - 1 ? k + 1 : -1;
+const total = view.paged ? `${totalTime(item.readMinutes)} in all` : undefined;
 ---
 
 {
@@ -57,9 +43,9 @@ const next = paged && k < paths.length - 1 ? k + 1 : -1;
      right only as far as it must. Without contents it is the same centred
      column it always was. */
 }
-<div class="lfr" data-contents-host={contents ? item.slug : undefined} data-book={bookData}>
+<div class="lfr" data-contents-host={contents ? item.slug : undefined}>
   <div class="lfr-frame">
-    {contents && <ContentsRail surface="page" title={item.title} total={total} />}
+    {contents && <ContentsRail surface="page" title={item.title} total={total} find={view.paged} />}
     <div class="lfr-col mx-auto w-full max-w-2xl px-5 py-10 sm:py-16">
       <a href="/blog" class="reader-back" data-feed-return>
         <Icon name="ph:caret-left" class="size-3.5" />
@@ -67,45 +53,8 @@ const next = paged && k < paths.length - 1 ? k + 1 : -1;
       </a>
 
       <div class="prose-measure lfr-article mt-6" data-lf-flashhost>
-        <PostArticle item={shown} contents={contents} chapter={view.chapter} />
+        <PostArticle item={item} view={view} contents={contents} />
       </div>
-
-      {
-        /* THE TURN, a chapter per page: the next page is one click from where
-           this one ends — the way a book has a next page, rather than sending
-           a reader back up to the contents. Links, not buttons: each page is a
-           real address, and a reader may open the next in a new tab. The
-           opening is named by the work, never "Opening", a word the author
-           never wrote. */
-        paged && (
-          <nav class="lfr-turn" aria-label="Chapters">
-            {prev >= 0 ? (
-              <a href={paths[prev]} class="lfr-turn-btn" rel="prev">
-                <span class="lfr-turn-dir">
-                  <span class="lfr-turn-arrow" aria-hidden="true">
-                    ←
-                  </span>{' '}
-                  Previous
-                </span>
-                <span class="lfr-turn-title">{names[prev]}</span>
-              </a>
-            ) : (
-              <span class="lfr-turn-btn" aria-hidden="true" />
-            )}
-            {next >= 0 && (
-              <a href={paths[next]} class="lfr-turn-btn lfr-turn-next" rel="next">
-                <span class="lfr-turn-dir">
-                  Next{' '}
-                  <span class="lfr-turn-arrow" aria-hidden="true">
-                    →
-                  </span>
-                </span>
-                <span class="lfr-turn-title">{names[next]}</span>
-              </a>
-            )}
-          </nav>
-        )
-      }
 
       {
         /* ⚠ AND AGAIN AT THE FOOT, which is the half the sheet already had and
@@ -124,5 +73,5 @@ const next = paged && k < paths.length - 1 ? k + 1 : -1;
       </div>
     </div>
   </div>
-  {contents && <ContentsDrawer surface="page" title={item.title} total={total} />}
+  {contents && <ContentsDrawer surface="page" title={item.title} total={total} find={view.paged} />}
 </div>

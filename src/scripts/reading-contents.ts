@@ -18,15 +18,18 @@
 // headings the page has, by construction.
 //
 // ⚠ EXCEPT A BOOK READ A CHAPTER PER PAGE (plan 47, phase B), whose other
-// chapters are not on the page. There the server sends the whole outline and
-// every page's address (`data-book`, EssayPage.astro), and a row in another
-// chapter is a link to its page.
+// chapters are not on the page. There the ARTICLE carries the whole outline
+// and every page's address (`data-book`, PostArticle — so it arrives in the
+// sheet with the article), a row in another chapter goes to its page, and the
+// contents offer find across the book (`reader-find.ts`).
 
 import { navigate } from 'astro:transitions/client';
 import type { OutlineRow } from '../lib/book';
+import type { BookData } from '../lib/chapter-page';
 import { closeWithExit, openDialog } from './dialog-close';
 import { glide } from './outline-tree';
 import type { PageScope } from './page';
+import { ReaderFind, type FindUI } from './reader-find';
 import { ReadingOutline, type Surface } from './reading-outline';
 import { wireSheetDismiss } from './sheet-dismiss';
 
@@ -131,6 +134,7 @@ function wireContents(
   ctl: () => ReadingOutline | null,
   slug: () => string,
   start: () => void,
+  find: () => ReaderFind | null,
 ): Contents {
   const wide = window.matchMedia(WIDE);
   const marks = new Set<HTMLButtonElement>();
@@ -164,8 +168,24 @@ function wireContents(
 
   wireSheetDismiss(drawer, () => void closeWithExit(drawer));
   /*
-    A row or the work's name in the phone's sheet: the sheet goes, THEN the
-    move. ⚠ NOT BOTH AT ONCE. Closing a dialog returns focus to what opened it
+    Escape in the find field with a term in it clears the term and leaves the
+    sheet open — the same two halves as the writing sheet's field. The field's
+    keydown has already cleared it (`ReaderFind`); this stops the dialog's own
+    `cancel` from also closing it. Capture phase at the target, so it runs
+    before `wireSheetDismiss`'s listener.
+  */
+  drawer.addEventListener(
+    'cancel',
+    (e) => {
+      if (!find()?.swallowedEscape) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
+  /*
+    A row, a result or the work's name in the phone's sheet: the sheet goes,
+    THEN the move. ⚠ NOT BOTH AT ONCE. Closing a dialog returns focus to what opened it
     — the icon under the title — and a jump that had already focused its
     heading would lose that focus, and could be scrolled back toward the icon.
     In the CAPTURE phase on the dialog, so the list's own handler never hears
@@ -176,11 +196,13 @@ function wireContents(
     async (e) => {
       const t = e.target as Element;
       const item = t.closest<HTMLElement>('.lf-item');
+      const hit = t.closest<HTMLElement>('.lf-hit');
       const begin = t.closest('[data-lfr-start]');
-      if (!item && !begin) return;
+      if (!item && !hit && !begin) return;
       e.stopPropagation();
       await closeWithExit(drawer);
       if (item) void ctl()?.go(Number(item.dataset.i));
+      else if (hit) find()?.go(Number(hit.dataset.n));
       else start();
     },
     { capture: true },
@@ -224,9 +246,13 @@ function wireContents(
   };
 }
 
-/** The work's name at the head of the contents — the way to its beginning. */
-function nameWork(roots: HTMLElement[], article: Element): void {
-  const name = (article.querySelector(':scope > h1')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+/**
+ * The work's name at the head of the contents — the way to its beginning. The
+ * article's h1 for a piece read whole; a book's own title on any of its pages,
+ * whose h1 is the chapter.
+ */
+function nameWork(roots: HTMLElement[], title: string): void {
+  const name = title.replace(/\s+/g, ' ').trim();
   for (const r of roots) {
     const b = r.querySelector('[data-lfr-start]');
     if (b) b.textContent = name;
@@ -247,6 +273,75 @@ const textOf = (article: Element | null | undefined): HTMLElement | null =>
 const markOf = (article: Element | null | undefined) =>
   article?.querySelector<HTMLButtonElement>(':scope > h1 + div [data-contents]') ?? null;
 
+// ── A book read a chapter per page ───────────────────────────────────────────
+
+/** What the article carries for its contents (`data-book`, PostArticle), or null for a piece read whole. */
+function bookOf(article: Element): BookData | null {
+  const raw = (article as HTMLElement).dataset.book;
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as BookData;
+  } catch {
+    return null;
+  }
+}
+
+/** A book's top-level row for page `ch` — the chapter's own heading, which is its page's title. */
+function chapterRow(book: BookData, ch: number): OutlineRow | undefined {
+  return book.rows.find((r) => r.ch === ch && r.level === book.top);
+}
+
+/**
+ * Every page's text, for find (`/blog/<work>/pages.json`): fetched once per
+ * work and visit — on the first search, or the first focus of the field — and
+ * asked again if it failed. Parsed inert; only its text is ever read.
+ */
+const pagesOf = new Map<string, Promise<Element[]>>();
+function pages(work: string): Promise<Element[]> {
+  let p = pagesOf.get(work);
+  if (!p) {
+    p = fetch(`/blog/${encodeURIComponent(work)}/pages.json`, { headers: { Accept: 'application/json' } })
+      .then((res) => {
+        if (!res.ok) throw new Error(`pages.json: ${res.status}`);
+        return res.json() as Promise<{ pages: string[] }>;
+      })
+      .then(({ pages }) => pages.map((html) => new DOMParser().parseFromString(html, 'text/html').body));
+    pagesOf.set(work, p);
+    p.catch(() => pagesOf.delete(work));
+  }
+  return p;
+}
+
+/** The find field, count and results in a rail or a phone's sheet of contents. */
+function findUIs(...roots: HTMLElement[]): FindUI[] {
+  return roots.flatMap((root) => {
+    const field = root.querySelector<HTMLInputElement>('[data-lfr-find]');
+    const clear = root.querySelector<HTMLButtonElement>('[data-lfr-find-clear]');
+    const count = root.querySelector<HTMLElement>('[data-lfr-find-count]');
+    const hits = root.querySelector<HTMLElement>('[data-lfr-hits]');
+    return field && clear && count && hits ? [{ root, field, clear, count, hits }] : [];
+  });
+}
+
+/**
+ * Find carried across a turn of the PAGE: the term and which of the new
+ * page's matches to show. In the history entry the turn makes (`navigate`'s
+ * `state`), not the address — a link someone copies should not carry
+ * another reader's search — and taken off it once read, so a reload or a
+ * later Back does not search again.
+ */
+interface FindArrival {
+  q: string;
+  qi: number;
+}
+function takeFindArrival(): FindArrival | null {
+  const st = history.state as { lfrFind?: FindArrival } | null;
+  const f = st?.lfrFind;
+  if (!f) return null;
+  history.replaceState({ ...st, lfrFind: undefined }, '');
+  return typeof f.q === 'string' ? f : null;
+}
+
 // ── The permalink ────────────────────────────────────────────────────────────
 export function bootPageContents(page: PageScope): void {
   const host = document.querySelector<HTMLElement>('[data-contents-host]');
@@ -266,7 +361,7 @@ export function bootPageContents(page: PageScope): void {
     viewBottom: () => window.innerHeight,
   };
   const lists = [rail, drawer].map((r) => r.querySelector<HTMLElement>('[data-lfr-list]')!);
-  const book = bookOf(host);
+  const book = bookOf(article);
   /*
     A row on another page of the book: that page, at that heading — or at its
     top, for the chapter's own row. A section link someone ARRIVED with that
@@ -278,10 +373,8 @@ export function bootPageContents(page: PageScope): void {
   const elsewhere = (row: OutlineRow) => {
     if (!book) return;
     // By slug: the outline hands back its own copy of the row.
-    const top = Math.min(...book.rows.map((x) => x.level));
-    const own = book.rows.find((r) => r.ch === row.ch && r.level === top);
-    const to = `${book.paths[row.ch]}${own?.slug === row.slug ? '' : `#${row.slug}`}`;
-    void navigate(to, { history: arriving ? 'replace' : 'auto' });
+    const own = chapterRow(book, row.ch)?.slug === row.slug;
+    void navigate(`${book.paths[row.ch]}${own ? '' : `#${row.slug}`}`, { history: arriving ? 'replace' : 'auto' });
   };
   const ctl = book
     ? new ReadingOutline(
@@ -297,6 +390,22 @@ export function bootPageContents(page: PageScope): void {
   page.cleanup(() => ctl.destroy());
   anchors(ctl, document.body, book ? book.paths[book.ch] : `/blog/${encodeURIComponent(slug)}`);
 
+  // Find across the book — a chapter per page only (ContentsFind).
+  const uis = book ? findUIs(rail, drawer) : [];
+  const finder =
+    book && uis.length
+      ? new ReaderFind(uis, {
+          rows: book.rows,
+          top: book.top,
+          index: () => pages(slug),
+          ch: () => book.ch,
+          outline: () => ctl,
+          surface,
+          turn: (k, q, qi) => void navigate(book.paths[k], { state: { lfrFind: { q, qi } satisfies FindArrival } }),
+        })
+      : null;
+  if (finder) page.cleanup(() => finder.destroy());
+
   const contents = wireContents(
     page,
     host,
@@ -306,31 +415,29 @@ export function bootPageContents(page: PageScope): void {
     () => slug,
     // The beginning: the book's first page, from any other.
     () => (book && book.ch > 0 ? void navigate(book.paths[0]) : void glide(surface.scroller, 0)),
+    () => finder,
   );
   contents.restore(remembered(slug));
   contents.add(mark);
   // Two frames: past the first paint, so a remembered rail is not animated in.
   requestAnimationFrame(() => requestAnimationFrame(() => host.setAttribute('data-settled', '')));
 
-  // A section link someone ARRIVED with. The browser has already scrolled to
-  // the id (and `scroll-margin-top` cleared the bar); this lands it again once
-  // the fonts have settled the layout, marks the row, and focuses the heading.
+  /*
+    Where to land, once the fonts have settled the layout: a match found from
+    another page of the book (the find that turned here), or a section link
+    someone ARRIVED with. For the second the browser has already scrolled to
+    the id (and `scroll-margin-top` cleared the bar); this lands it again,
+    marks the row and focuses the heading.
+  */
+  const found = finder ? takeFindArrival() : null;
   const h = decodeURIComponent(location.hash.slice(1));
-  if (h)
+  if (found || h)
     void document.fonts.ready.then(() => {
+      if (found) return finder?.arrive(found.q, found.qi);
       arriving = true;
       ctl.goToSlug(h, true);
       arriving = false;
     });
-}
-
-/** A book read a chapter per page: its whole outline, this page, and every page's address. */
-function bookOf(host: HTMLElement): { rows: OutlineRow[]; ch: number; paths: string[] } | null {
-  try {
-    return host.dataset.book ? JSON.parse(host.dataset.book) : null;
-  } catch {
-    return null;
-  }
 }
 
 // ── The reading sheet ────────────────────────────────────────────────────────
@@ -350,20 +457,44 @@ export function bootSheetContents(page: PageScope): void {
     viewBottom: () => scroller.getBoundingClientRect().bottom,
   };
   const lists = [rail, drawer].map((r) => r.querySelector<HTMLElement>('[data-lfr-list]')!);
-  const slug = () => dialog.dataset.readerSlug ?? '';
+  const uis = findUIs(rail, drawer);
+  /*
+    What the sheet is showing. `data-reader-slug` names the PAGE — a book read
+    a chapter per page is `work` on its first page and `work/chapter` on the
+    rest (Reader.astro) — while the rail is remembered, and find's index
+    fetched, once per WORK.
+  */
+  let book: BookData | null = null;
+  let work = '';
   let ctl: ReadingOutline | null = null;
+  let finder: ReaderFind | null = null;
+  /** After a turn from the contents: the heading to land on once the page is in. */
+  let pendingHeading: string | null = null;
+  /** After a turn from find: the match to show once the page is in. */
+  let pendingFind: FindArrival | null = null;
+
+  /*
+    Turn the sheet to page `k`. The Reader does it (`reader:turn`), as it does
+    every move inside an open sheet; the page arrives as a new article, and
+    `rebuild` below picks up what this left pending.
+  */
+  const turn = (k: number) => {
+    if (!book) return;
+    document.dispatchEvent(new CustomEvent('reader:turn', { detail: book.reads[k] }));
+  };
   const contents = wireContents(
     page,
     dialog,
     rail,
     drawer,
     () => ctl,
-    slug,
-    () => void glide(scroller, 0),
+    () => work,
+    () => (book && book.ch > 0 ? turn(0) : void glide(scroller, 0)),
+    () => finder,
   );
 
   /*
-    The sheet's content is replaced on every open and every hop
+    The sheet's content is replaced on every open, hop and turn
     (`inner.replaceChildren`), so the outline is rebuilt whenever it is — and
     torn down when the new content has no contents (a quote, a short essay),
     which also folds the rail away without forgetting it: the next long piece
@@ -371,7 +502,7 @@ export function bootSheetContents(page: PageScope): void {
     anchors go in DEEPER than that, so adding them cannot retrigger this.
 
     The observer fires as a microtask, after `open()` has finished its
-    synchronous work — so `data-reader-slug` already names the new piece.
+    synchronous work — so `data-reader-slug` already names the new page.
   */
   const rebuild = () => {
     ctl?.destroy();
@@ -379,23 +510,94 @@ export function bootSheetContents(page: PageScope): void {
     const article = inner.querySelector('article.post-article');
     const reading = textOf(article);
     const mark = markOf(article);
+    const was = work;
+    book = article ? bookOf(article) : null;
+    work = book ? book.reads[0] : (dialog.dataset.readerSlug ?? '');
+    // Find lives as long as the book does: a turn keeps the results; another
+    // piece (or none) ends them.
+    if (finder && (!book || work !== was)) {
+      finder.destroy();
+      finder = null;
+    }
+    showBookParts(book);
     if (!article || !reading || !mark) {
       contents.restore(false);
       return;
     }
-    nameWork([rail, drawer], article);
+    nameWork([rail, drawer], book?.title ?? article.querySelector(':scope > h1')?.textContent ?? '');
     inner.setAttribute('data-lf-flashhost', '');
     // The rail first, so the outline's first paint can scroll its box.
-    contents.restore(remembered(slug()));
-    ctl = new ReadingOutline(surface, reading, rowsOf(reading), -1, lists, () => {});
-    anchors(ctl, dialog, slug());
+    contents.restore(remembered(work));
+    const b = book;
+    ctl = b
+      ? new ReadingOutline(
+          surface,
+          reading,
+          b.rows,
+          b.ch,
+          lists,
+          (row) => {
+            // Another page: turn to it — then the section, once it is in.
+            pendingHeading = chapterRow(b, row.ch)?.slug === row.slug ? null : row.slug;
+            turn(row.ch);
+          },
+          article.querySelector<HTMLElement>(':scope > h1'),
+        )
+      : new ReadingOutline(surface, reading, rowsOf(reading), -1, lists, () => {});
+    // A link that is the page's own address, never the sheet's (`anchors`).
+    anchors(ctl, dialog, b ? b.paths[b.ch] : `/blog/${encodeURIComponent(work)}`);
     contents.add(mark);
+
+    if (b && !finder && uis.length) {
+      finder = new ReaderFind(uis, {
+        rows: b.rows,
+        top: b.top,
+        index: () => pages(work),
+        ch: () => book?.ch ?? 0,
+        outline: () => ctl,
+        surface,
+        turn: (k, q, qi) => {
+          pendingFind = { q, qi };
+          turn(k);
+        },
+      });
+    }
+    const here = ctl;
+    if (pendingHeading) {
+      const s = pendingHeading;
+      pendingHeading = null;
+      requestAnimationFrame(() => here.goToSlug(s, true));
+    }
+    // Find: a match on this new page, or — after a turn of any other kind —
+    // the same results, with this page's marks painted.
+    if (pendingFind && finder) {
+      const f = pendingFind;
+      pendingFind = null;
+      const fd = finder;
+      requestAnimationFrame(() => fd.arrive(f.q, f.qi));
+    } else finder?.refresh();
   };
+
+  /** The total and the find are a book's (ContentsRail · `sheet`): shown for one, hidden otherwise. */
+  function showBookParts(b: BookData | null): void {
+    for (const root of [rail, drawer]) {
+      if (!root) continue;
+      const total = root.querySelector<HTMLElement>('.lfr-total');
+      if (total) {
+        total.textContent = b?.total ?? '';
+        total.hidden = !b;
+      }
+      const box = root.querySelector<HTMLElement>('[data-lfr-findbox]');
+      if (box) box.hidden = !b;
+    }
+  }
+
   const mo = new MutationObserver(rebuild);
   mo.observe(inner, { childList: true });
   page.cleanup(() => {
     mo.disconnect();
     ctl?.destroy();
+    finder?.destroy();
   });
-  if (inner.querySelector('.reading')) rebuild();
+  if (inner.querySelector('article.post-article')) rebuild();
 }

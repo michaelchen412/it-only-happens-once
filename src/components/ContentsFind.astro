@@ -1,0 +1,39 @@
+---
+/*
+  ContentsFind — find in a book read a chapter per page, under the work's name
+  in the contents (plan 47, phase B; built in the lab, `scripts/reader-find.ts`
+  has the argument). ContentsRail and ContentsDrawer each carry one; the
+  results take the outline's place in the list below while there are any.
+
+  ⚠ ONLY A CHAPTER PER PAGE. On one long page the browser's own find already
+  sees everything, and a second field would be a second answer to a solved
+  question — so on the permalink it is rendered only for a book, and in the
+  reading sheet (whose contents serve every piece it opens) it is rendered
+  hidden and shown while a book is open.
+*/
+import { Icon } from 'astro-icon/components';
+
+interface Props {
+  hidden?: boolean;
+}
+const { hidden = false } = Astro.props;
+---
+
+<div class="lfr-find" data-lfr-findbox hidden={hidden}>
+  <label class="lf-find-field">
+    <Icon name="ph:magnifying-glass" class="lf-find-mag" aria-hidden="true" />
+    <input
+      type="text"
+      class="lf-find"
+      placeholder="Find in this book"
+      aria-label="Find in this book"
+      autocomplete="off"
+      spellcheck="false"
+      data-lfr-find
+    />
+    <button type="button" class="lf-find-x" data-lfr-find-clear aria-label="Clear the search" title="Clear">
+      <Icon name="ph:x" />
+    </button>
+  </label>
+  <p class="lfr-find-count" data-lfr-find-count aria-live="polite"></p>
+</div>

@@ -446,3 +446,33 @@ span.lfr-turn-btn {
   font-size: 1.15rem;
   color: var(--color-base-content);
 }
+
+/* ── Find, a chapter per page (ContentsFind, scripts/reader-find.ts) ────────
+   Under the work's name; while it has results they take the outline's place. */
+.lfr-find {
+  padding: 0 0.75rem 0.6rem calc(var(--lfr-indent) - 0.6rem);
+}
+.lfr-find[hidden] {
+  display: none;
+}
+.lfr-find-count {
+  min-height: 1em;
+  padding: 0.35rem 0 0 0.6rem;
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-whisper);
+}
+.lfr-find-count:empty {
+  display: none;
+}
+[data-finding] .lf-list {
+  display: none;
+}
+.lfr-drawer .lf-find {
+  /* 16px: below it, iOS zooms the page when the field takes focus. */
+  font-size: 1rem;
+}
+.lfr-total[hidden] {
+  display: none;
+}

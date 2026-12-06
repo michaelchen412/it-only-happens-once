@@ -689,30 +689,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     text-decoration: underline;
     text-underline-offset: 2px;
   }
-  /* Find, a chapter per page (`_long-form/reader-find.ts`): under the work's
-     name, and while it has results they take the outline's place. */
-  .lfr-find {
-    padding: 0 0.75rem 0.6rem calc(var(--lfr-indent) - 0.6rem);
-  }
-  .lfr-find-count {
-    min-height: 1em;
-    padding: 0.35rem 0 0 0.6rem;
-    font-size: 0.72rem;
-    font-variant-numeric: tabular-nums;
-    color: var(--text-whisper);
-  }
-  .lfr-find-count:empty {
-    display: none;
-  }
-  [data-finding] .lf-list {
-    display: none;
-  }
-  .lfr-drawer .lf-find {
-    /* 16px: below it, iOS zooms the page when the field takes focus. */
-    font-size: 1rem;
-  }
-  /* The running head over a chapter's title and the turn at its foot are the
-     shipped page's (styles/contents.css). */
+  /* The running head over a chapter's title, the turn at its foot and find
+     are the shipped page's (styles/contents.css). */
 </style>
 
 <script>
@@ -720,7 +698,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   import { closeWithExit, openDialog } from '../../scripts/dialog-close';
   import { wireSheetDismiss } from '../../scripts/sheet-dismiss';
   import { ReadingOutline, type Surface } from '../../scripts/reading-outline';
-  import { ReaderFind, type FindUI } from './_long-form/reader-find';
+  import { ReaderFind, type FindUI } from '../../scripts/reader-find';
   import { glide } from '../../scripts/outline-tree';
   import type { OutlineRow } from '../../lib/book';
 
@@ -1019,6 +997,17 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       });
     }
 
+    /**
+     * Find's index, the bench's way: every chapter is already on this page as
+     * the reader sheet's template, rendered by PostArticle. (Shipped, the
+     * reader fetches `/blog/<work>/pages.json` on first use instead.)
+     */
+    const labIndex = async (): Promise<Element[]> =>
+      Array.from({ length: data.parts }, (_, k) => {
+        const tpl = document.querySelector<HTMLTemplateElement>(`template[data-reader-content="lab-piece~${k}"]`);
+        return tpl?.content.querySelector('.reading') ?? document.createElement('div');
+      });
+
     // ── The permalink ────────────────────────────────────────────────────────
     const lfr = document.querySelector<HTMLElement>('.lfr');
     const article = document.querySelector<HTMLElement>('[data-lfr-page]');
@@ -1055,7 +1044,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         ? new ReaderFind(uis, {
             rows,
             top: data.top,
-            parts: data.parts,
+            index: labIndex,
             ch: () => data.ch,
             outline: () => ctl,
             surface,
@@ -1125,7 +1114,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         ? new ReaderFind(uis, {
             rows,
             top: data.top,
-            parts: data.parts,
+            index: labIndex,
             ch: sheetCh,
             outline: () => sheetCtl,
             surface: sheetSurface,

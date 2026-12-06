@@ -7,6 +7,7 @@ import { publicSupabase, type createSupabaseServerClient } from './supabase';
 import { excerpt, readingMinutes } from './markdown';
 import type { WritingItem, QuoteItem, SubjectRef } from './blog';
 import { attachNeighbourhoods } from './blog';
+import { asReaderFormat } from './book';
 import { getQuoteNeighbourhoods, type QuotePage, type QuoteSeed } from './quote-page';
 import { noted, required } from './read-log';
 import { revealOf } from './provenance';
@@ -154,7 +155,7 @@ export async function getConstellation(supabase: DB, slug: string): Promise<Cons
       // quote reveal (2026-08-05, plan 17a). They cost one join on a query that
       // already embeds three, and they are what stops the suite and the blog
       // feed from being two places that decide what a quote came from.
-      `id, name, slug, description, sort, status, score_url, color, fragment_constellations(position, fragments!inner(id, type, slug, title, body, excerpt, attribution, is_self, details, source_url, author_id, occurred_at, updated_at, date_precision, authors(name, slug), works(title), fragment_subjects(subject_id, subjects(name, slug)), music_url))`,
+      `id, name, slug, description, sort, status, score_url, color, fragment_constellations(position, fragments!inner(id, type, slug, title, body, excerpt, attribution, is_self, details, source_url, author_id, occurred_at, updated_at, date_precision, authors(name, slug), works(title), fragment_subjects(subject_id, subjects(name, slug)), music_url, reader_format))`,
     )
     .eq('slug', slug)
     .eq('fragment_constellations.fragments.status', 'published')
@@ -192,6 +193,7 @@ export async function getConstellation(supabase: DB, slug: string): Promise<Cons
       author_id?: string | null;
       fragment_subjects: { subject_id: string; subjects: SubjectRef | null }[] | null;
       music_url?: string | null;
+      reader_format?: string | null;
       details?: unknown;
       is_self?: boolean | null;
       authors?: { name: string; slug: string } | null;
@@ -250,6 +252,8 @@ export async function getConstellation(supabase: DB, slug: string): Promise<Cons
           // so the music has to travel with the essay or it would play on /blog
           // and vanish inside a suite.
           music: f.music_url ?? null,
+          // …and so does how it is read: a book's template is its first page.
+          readerFormat: asReaderFormat(f.reader_format),
         },
       });
     }

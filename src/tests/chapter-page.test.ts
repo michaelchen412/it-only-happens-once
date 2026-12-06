@@ -2,7 +2,7 @@
 // (`lib/chapter-page.ts`, plan 47 phase B). The routes and the frame all ask
 // this one function, so the tab's title, the text and the turn agree.
 import { describe, expect, it } from 'vitest';
-import { essayPage, totalTime } from '../lib/chapter-page';
+import { bookData, essayPage, readingHtml, totalTime } from '../lib/chapter-page';
 import type { WritingItem } from '../lib/blog';
 
 const BODY = [
@@ -64,6 +64,12 @@ describe('essayPage', () => {
     expect(v.paths).toEqual(['/blog/a-book', '/blog/a-book/one', '/blog/a-book/two', '/blog/a-book/notes']);
   });
 
+  it('names every page for the reading sheet by its address under /blog/', () => {
+    // Reader.astro fetches `/blog/<that>`: a page turned in the sheet is the page a link opens.
+    expect(essayPage(item(), 2).reads).toEqual(['a-book', 'a-book/one', 'a-book/two', 'a-book/notes']);
+    expect(essayPage(item({ readerFormat: 'whole' })).reads).toEqual([]);
+  });
+
   it('closes the work once: the apparatus only on the last page', () => {
     const n = { constellations: [], related: [], relatedTotal: 0, sharesWholeSignature: false } as never;
     expect(essayPage(item({ neighbourhood: n }), 2).shown.neighbourhood).toBeUndefined();
@@ -72,6 +78,39 @@ describe('essayPage', () => {
 
   it('a piece set to chapters that lost them reads whole', () => {
     expect(essayPage(item({ bodyMarkdown: 'Just words.' })).paged).toBe(false);
+  });
+});
+
+describe('readingHtml — the one rendering of a page’s text', () => {
+  it('gives a chapter’s headings the ids they have in the whole piece', () => {
+    const html = readingHtml(essayPage(item(), 1));
+    expect(html).toContain('id="inside"');
+    expect(html).not.toContain('<h2'); // the chapter's own heading is the page's title, not its text
+  });
+
+  it('read whole, every heading is in the text with its id', () => {
+    const html = readingHtml(essayPage(item({ readerFormat: 'whole' })));
+    expect(html).toContain('id="one"');
+    expect(html).toContain('id="inside"');
+  });
+});
+
+describe('bookData — what the article carries for its contents', () => {
+  it('a piece read whole carries none', () => {
+    const w = item({ readerFormat: 'whole' });
+    expect(bookData(w, essayPage(w))).toBeUndefined();
+  });
+
+  it('a page of a book: the work’s name and length, every page, and which this is', () => {
+    const b = bookData(item(), essayPage(item(), 2))!;
+    expect(b).toMatchObject({ title: 'A Book', total: '9 min in all', top: 2, ch: 2 });
+    expect(b.reads).toEqual(['a-book', 'a-book/one', 'a-book/two', 'a-book/notes']);
+    expect(b.rows.map((r) => [r.text, r.ch])).toEqual([
+      ['One', 1],
+      ['Inside', 1],
+      ['Two', 2],
+      ['Notes', 3],
+    ]);
   });
 });
 

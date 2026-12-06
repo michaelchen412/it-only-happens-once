@@ -214,6 +214,15 @@ export function bookOf(md: string): Book {
 export type ReaderFormat = 'whole' | 'chapters';
 
 /**
+ * A row's `reader_format` as the app's type. Anything but `'chapters'` is
+ * read whole — the column's default, and the only safe reading of a value
+ * this code does not know.
+ */
+export function asReaderFormat(v: string | null | undefined): ReaderFormat {
+  return v === 'chapters' ? 'chapters' : 'whole';
+}
+
+/**
  * Whether readers get this piece a chapter per page: the author chose it, AND
  * the piece has the chapters to do it with. A piece set to chapters that lost
  * its headings falls back to one page rather than a book of one.

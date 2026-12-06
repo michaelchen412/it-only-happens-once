@@ -20,6 +20,15 @@ test.describe('a chapter address on a piece read whole', () => {
     await expect(page.locator('article.post-article h1')).toBeVisible();
   });
 
+  test('find’s index is a book’s alone: a piece read whole has none', async ({ request }) => {
+    // `/blog/<work>/pages.json` (plan 47 D2) answers only for a book read a
+    // chapter per page — read whole, the browser's own find sees the page.
+    const { publishedSlug } = fixtures();
+    test.skip(!publishedSlug, 'no published essay');
+    const res = await request.get(`/blog/${publishedSlug}/pages.json`);
+    expect(res.status()).toBe(404);
+  });
+
   test('a work that does not exist is the permalink’s own “not here”', async ({ page }) => {
     const response = await page.goto('/blog/no-such-work-at-all-zz/some-chapter');
     expect(response?.status()).toBe(404);
