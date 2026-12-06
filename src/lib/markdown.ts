@@ -152,8 +152,14 @@ export interface RenderOptions {
    *
    * The names are `lib/book.ts`'s, from the same lexer tokens, so an outline
    * row's slug and the rendered heading's id are one string by construction.
+   *
+   * A LIST names them instead, in order: a chapter rendered on its own page
+   * keeps the ids its headings have in the WHOLE piece (`partHeadingIds`), so
+   * a section link means one heading wherever it is read. Counted afresh, the
+   * fifth "First, the evidence" of a book would be `first-the-evidence` on its
+   * chapter's page and `first-the-evidence-5` everywhere else.
    */
-  headingIds?: boolean;
+  headingIds?: boolean | readonly string[];
 }
 
 /** Marked's own escaping rule, applied per segment (see `highlight` above). */
@@ -190,22 +196,35 @@ type AnchoredHeading = Tokens.Heading & { anchor?: string };
  * plus the attribute — the slug is `[a-z0-9-]` by construction, so it needs no
  * escaping.
  */
-const HEADING_IDS: MarkedExtension = {
-  hooks: {
-    processAllTokens(tokens: Token[]) {
-      const slug = headingSlugger();
-      for (const t of tokens)
-        if (t.type === 'heading') (t as AnchoredHeading).anchor = slug(headingTextOf(t as Tokens.Heading));
-      return tokens;
+function headingIdsFrom(given?: readonly string[]): MarkedExtension {
+  return {
+    hooks: {
+      processAllTokens(tokens: Token[]) {
+        const heads = tokens.filter((t): t is AnchoredHeading => t.type === 'heading');
+        /*
+          ⚠ A GIVEN LIST IS USED ONLY IF IT FITS. It was counted from the
+          whole piece's lexing; a chapter's text lexed alone has the same
+          top-level headings in the same order, but should that ever not hold,
+          counted ids beat ids landing on the wrong headings.
+        */
+        if (given && given.length === heads.length) heads.forEach((t, i) => (t.anchor = given[i]));
+        else {
+          const slug = headingSlugger();
+          for (const t of heads) t.anchor = slug(headingTextOf(t));
+        }
+        return tokens;
+      },
     },
-  },
-  renderer: {
-    heading(token: AnchoredHeading): string {
-      const id = token.anchor ? ` id="${token.anchor}"` : '';
-      return `<h${token.depth}${id}>${this.parser.parseInline(token.tokens)}</h${token.depth}>\n`;
+    renderer: {
+      heading(token: AnchoredHeading): string {
+        // The slug is `[a-z0-9-]` by construction; a given one is checked here.
+        const id = token.anchor && /^[a-z0-9-]+$/.test(token.anchor) ? ` id="${token.anchor}"` : '';
+        return `<h${token.depth}${id}>${this.parser.parseInline(token.tokens)}</h${token.depth}>\n`;
+      },
     },
-  },
-};
+  };
+}
+const HEADING_IDS = headingIdsFrom();
 
 /** Built once: the essay renderer, which is called on every permalink and feed page. */
 const anchored = new Marked({ gfm: true, breaks: false }).use(HEADING_IDS);
@@ -218,12 +237,22 @@ export function renderMarkdown(md: string | null | undefined, opts: RenderOption
   // ⚠ A FRESH INSTANCE PER HIGHLIGHTED CALL, never `marked.use(…)`. `use` is
   // global and permanent: one search would leave its own term marking every
   // essay rendered by every later request this server handles.
+  // A list of ids is per call (it is one chapter's), so it gets its own instance.
+  const ids = Array.isArray(opts.headingIds)
+    ? headingIdsFrom(opts.headingIds as readonly string[])
+    : opts.headingIds
+      ? HEADING_IDS
+      : null;
   const html =
     term.length >= MIN_SEARCH
-      ? ((opts.headingIds ? new Marked({ gfm: true, breaks }).use(HEADING_IDS) : new Marked({ gfm: true, breaks }))
+      ? ((ids ? new Marked({ gfm: true, breaks }).use(ids) : new Marked({ gfm: true, breaks }))
           .use({ renderer: markingRenderer(term) })
           .parse(md, { async: false }) as string)
-      : ((opts.headingIds ? anchored : marked).parse(md, { async: false, breaks }) as string);
+      : ids === HEADING_IDS
+        ? (anchored.parse(md, { async: false, breaks }) as string)
+        : ids
+          ? (new Marked({ gfm: true, breaks }).use(ids).parse(md, { async: false }) as string)
+          : (marked.parse(md, { async: false, breaks }) as string);
   return sanitizeHtml(html, SANITIZE);
 }
 

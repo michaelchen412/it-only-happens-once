@@ -202,3 +202,74 @@ export function bookOf(md: string): Book {
   if (!last.opening && parts.length > 1 && isEndMatter(last.title)) last.end = true;
   return { parts, outline, top, hasChapters: outline.filter((r) => r.level === top).length >= 2 };
 }
+
+// ── A chapter per page (plan 47, phase B) ────────────────────────────────────
+//
+// ⚠ A BOOK IS ONE PIECE; A CHAPTER IS AN ADDRESS INTO IT. Nothing below stores
+// anything: every answer is computed from the body and the piece's
+// `reader_format`, so the editor's chapter 3, the reader's page 3 and the
+// URL `/blog/<work>/<chapter>` are one cut of one text.
+
+/** How a piece is read — the `fragments.reader_format` column. */
+export type ReaderFormat = 'whole' | 'chapters';
+
+/**
+ * Whether readers get this piece a chapter per page: the author chose it, AND
+ * the piece has the chapters to do it with. A piece set to chapters that lost
+ * its headings falls back to one page rather than a book of one.
+ */
+export function readsInChapters(format: ReaderFormat | null | undefined, book: Book): boolean {
+  return format === 'chapters' && book.hasChapters;
+}
+
+/** The outline row of part `k`'s own heading — none for the opening. */
+function partRow(book: Book, k: number): OutlineRow | undefined {
+  if (!book.parts[k] || book.parts[k].opening) return undefined;
+  return book.outline.find((r) => r.ch === k && r.level === book.top);
+}
+
+/**
+ * Part `k`'s address. ⚠ THE FIRST PAGE IS THE WORK'S OWN URL, whatever it
+ * holds — the opening, or chapter one when there is no opening — so a piece
+ * has one front door and a link to the work always lands on page one. Every
+ * other page is `/blog/<work>/<its heading's slug>` (plan 47 D1: readable, and
+ * a renamed heading is the honest moment for an old link to stop finding it —
+ * it then lands on the work, never a 404).
+ */
+export function partPath(workSlug: string, book: Book, k: number): string {
+  const row = k > 0 ? partRow(book, k) : undefined;
+  return row ? `/blog/${workSlug}/${row.slug}` : `/blog/${workSlug}`;
+}
+
+/**
+ * The ids of the headings INSIDE part `k`'s text, in order — the whole piece's
+ * slugs, not ones counted afresh from the chapter, so `#first-the-evidence-5`
+ * means the same heading on its chapter's page as on the whole page. The
+ * chapter's own heading is not among them: on its page it is the title
+ * (`BookPart.body`).
+ */
+export function partHeadingIds(book: Book, k: number): string[] {
+  const own = partRow(book, k);
+  return book.outline.filter((r) => r.ch === k && r !== own).map((r) => r.slug);
+}
+
+/** The chapters proper: not the opening, which comes before chapter one, nor the notes after the last. */
+export function chapterPlace(book: Book, k: number): string {
+  const chapters = book.parts.filter((p) => !p.opening && !p.end);
+  const n = chapters.indexOf(book.parts[k]);
+  return n < 0 ? '' : `${n + 1} of ${chapters.length}`;
+}
+
+/**
+ * Where `/blog/<work>/<name>` leads, for a piece read a chapter per page:
+ *   · the page whose heading is `name`, as itself;
+ *   · a heading INSIDE a page — its page, at that heading (a link to a section
+ *     made when the piece was read whole, or sent by hand);
+ *   · anything else (a renamed or deleted heading) — the work's first page.
+ * `hash` is set when the answer is a heading rather than a page.
+ */
+export function resolveChapter(book: Book, name: string): { k: number; hash?: string } {
+  const row = book.outline.find((r) => r.slug === name);
+  if (!row) return { k: 0 };
+  return partRow(book, row.ch) === row ? { k: row.ch } : { k: row.ch, hash: row.slug };
+}

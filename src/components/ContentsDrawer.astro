@@ -18,8 +18,10 @@ import '../styles/contents.css';
 interface Props {
   surface: 'page' | 'sheet';
   title?: string;
+  /** A book read a chapter per page: the work's whole read time (plan 47 D4). */
+  total?: string;
 }
-const { surface, title = '' } = Astro.props;
+const { surface, title = '', total } = Astro.props;
 ---
 
 <dialog class="drawer-dialog lfr-drawer" id={`lfr-drawer-${surface}`} aria-label="Contents" data-lfr-drawer={surface}>
@@ -33,6 +35,7 @@ const { surface, title = '' } = Astro.props;
     </button>
   </div>
   <button type="button" class="lfr-work" data-lfr-start title="Go to the beginning">{title}</button>
+  {total && <p class="lfr-total">{total}</p>}
   <div class="lfr-drawer-body" data-lf-scrollbox>
     <ol class="lf-list" data-lfr-list></ol>
   </div>

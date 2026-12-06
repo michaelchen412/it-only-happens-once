@@ -364,3 +364,85 @@
     transition: none;
   }
 }
+
+/* ── A chapter per page (plan 47, phase B) ─────────────────────────────── */
+/* The work's whole read time, under its name in the contents (D4): the
+   page's own is under its title. */
+.lfr-total {
+  margin-top: -0.5rem;
+  padding: 0 0.75rem 0.75rem var(--lfr-indent);
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  color: var(--text-whisper);
+}
+/* The work's name above a chapter's own title, a chapter per page. Quiet:
+   the read time's register, one step up — a running head, not a heading. */
+.lfr-of-n::before {
+  content: '·';
+  margin: 0 0.45em;
+}
+.lfr-of-work {
+  margin-bottom: 0.6rem;
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+/* ── Chapters ───────────────────────────────────────────────────────────── */
+.lfr-turn {
+  display: flex;
+  gap: 1rem;
+  margin-top: 3rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-base-300);
+  font-family: var(--font-sans);
+}
+.lfr-turn-btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-box);
+  text-align: left;
+}
+/* The left half when there is no Previous: holds Next to the right. */
+span.lfr-turn-btn {
+  visibility: hidden;
+}
+.lfr-turn-btn[hidden] {
+  display: flex;
+  visibility: hidden;
+}
+.lfr-turn-next {
+  align-items: flex-end;
+  text-align: right;
+}
+.lfr-turn-btn:hover {
+  background: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+}
+.lfr-turn-dir {
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-whisper);
+}
+/* The arrow leans the way you are about to go — the site's own gesture,
+   `.reader-back`'s (admin.css): the same distance, time and easing as the
+   "‹ The blog" beside it, so every way onward or back on this page moves
+   alike. (Michael, 2026-12-04.) */
+.lfr-turn-arrow {
+  display: inline-block;
+  transition: translate 0.25s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+.lfr-turn-btn:is(:hover, :focus-visible) .lfr-turn-arrow {
+  translate: 0.2em 0;
+}
+.lfr-turn-btn:not(.lfr-turn-next):is(:hover, :focus-visible) .lfr-turn-arrow {
+  translate: -0.2em 0;
+}
+.lfr-turn-title {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--color-base-content);
+}

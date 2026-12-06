@@ -8,7 +8,19 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { MIN_CONTENTS, RESERVED_IDS, bookOf, hasContents, headingSlugger, slugify } from '../lib/book';
+import {
+  MIN_CONTENTS,
+  RESERVED_IDS,
+  bookOf,
+  chapterPlace,
+  hasContents,
+  headingSlugger,
+  partHeadingIds,
+  partPath,
+  readsInChapters,
+  resolveChapter,
+  slugify,
+} from '../lib/book';
 import { renderMarkdown } from '../lib/markdown';
 
 const idsIn = (html: string) => [...html.matchAll(/<h[1-6] id="([^"]+)"/g)].map((m) => m[1]);
@@ -114,5 +126,64 @@ describe('RESERVED_IDS', () => {
     );
     const missing = [...ids].filter((id) => slugify(id) === id && !RESERVED_IDS.has(id));
     expect(missing, 'Add these to RESERVED_IDS in src/lib/book.ts').toEqual([]);
+  });
+});
+
+describe('a chapter per page (phase B)', () => {
+  const BOOK = [
+    'An opening.',
+    '## One',
+    'Words.',
+    '### First, the evidence',
+    'More.',
+    '## Two',
+    'Words.',
+    '### First, the evidence',
+    'More.',
+    '## Notes',
+    'A note.',
+  ].join('\n\n');
+  const b = bookOf(BOOK);
+
+  it('is the author’s choice, and only where there are chapters to turn', () => {
+    expect(readsInChapters('chapters', b)).toBe(true);
+    expect(readsInChapters('whole', b)).toBe(false);
+    expect(readsInChapters(null, b)).toBe(false);
+    expect(readsInChapters('chapters', bookOf('Just words.\n\n## One heading'))).toBe(false);
+  });
+
+  it('gives page one the work’s own address, and every other page its heading’s', () => {
+    expect(b.parts.map((_, k) => partPath('w', b, k))).toEqual([
+      '/blog/w',
+      '/blog/w/one',
+      '/blog/w/two',
+      '/blog/w/notes',
+    ]);
+    // No opening: chapter one IS page one, at the work's address.
+    const c = bookOf('## One\n\nA.\n\n## Two\n\nB.');
+    expect(partPath('w', c, 0)).toBe('/blog/w');
+  });
+
+  it('keeps the whole piece’s ids inside a chapter — the second “First, the evidence” stays -2', () => {
+    expect(partHeadingIds(b, 1)).toEqual(['first-the-evidence']);
+    expect(partHeadingIds(b, 2)).toEqual(['first-the-evidence-2']);
+    const html = renderMarkdown(b.parts[2].body, { headingIds: partHeadingIds(b, 2) });
+    expect(idsIn(html)).toEqual(['first-the-evidence-2']);
+    // Counted afresh it would have been the first one's name.
+    expect(idsIn(renderMarkdown(b.parts[2].body, { headingIds: true }))).toEqual(['first-the-evidence']);
+  });
+
+  it('falls back to counting when a given list does not fit', () => {
+    expect(idsIn(renderMarkdown('## A\n\n## B', { headingIds: ['only-one'] }))).toEqual(['a', 'b']);
+  });
+
+  it('numbers the chapters proper — not the opening, not the notes', () => {
+    expect(b.parts.map((_, k) => chapterPlace(b, k))).toEqual(['', '1 of 2', '2 of 2', '']);
+  });
+
+  it('resolves a chapter URL: a page, a heading inside one, or the work', () => {
+    expect(resolveChapter(b, 'two')).toEqual({ k: 2 });
+    expect(resolveChapter(b, 'first-the-evidence-2')).toEqual({ k: 2, hash: 'first-the-evidence-2' });
+    expect(resolveChapter(b, 'a-renamed-heading')).toEqual({ k: 0 });
   });
 });

@@ -13,6 +13,7 @@ import { getQuoteNeighbourhoods, type QuotePage, type QuoteSeed } from './quote-
 import { excerpt, readingMinutes } from './markdown';
 import { noted, required } from './read-log';
 import { revealOf } from './provenance';
+import type { ReaderFormat } from './book';
 
 type DB = ReturnType<typeof createSupabaseServerClient>;
 
@@ -56,6 +57,12 @@ export interface WritingItem {
   /** The closing strip's neighbourhood, when a caller has loaded it. Absent on
    *  a card that only ever renders an excerpt (plan 32 · §11). */
   neighbourhood?: QuotePage | null;
+  /**
+   * How readers get it — whole, or a chapter per page (`reader_format`, plan
+   * 47). Loaded where a reader opens the piece itself; absent elsewhere, which
+   * reads as whole.
+   */
+  readerFormat?: ReaderFormat;
 }
 
 export interface QuoteItem {
@@ -417,7 +424,7 @@ export async function getWritingBySlug(
   let query = supabase
     .from('fragments')
     .select(
-      `id, slug, title, body, excerpt, status, occurred_at, updated_at, published_at, date_precision, fragment_subjects(subject_id, subjects(name, slug)), music_url`,
+      `id, slug, title, body, excerpt, status, occurred_at, updated_at, published_at, date_precision, fragment_subjects(subject_id, subjects(name, slug)), music_url, reader_format`,
     )
     .eq('type', 'writing')
     .is('deleted_at', null)
@@ -461,6 +468,7 @@ export async function getWritingBySlug(
     readMinutes: readingMinutes(r.body),
     subjects: subjectsOf(r),
     music: r.music_url ?? null,
+    readerFormat: r.reader_format === 'chapters' ? 'chapters' : 'whole',
   };
 }
 

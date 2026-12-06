@@ -46,8 +46,22 @@ interface Props {
    * contents — says so.
    */
   contents?: boolean;
+  /**
+   * A chapter on its own page (plan 47, phase B). `item` is then the chapter —
+   * its title, its text without its own heading, its read time — and this
+   * says what it is a chapter OF:
+   *   · `work` and `place` make the running head above the title, "A Small
+   *     Book · 3 of 12" (Michael, 2026-12-04: *"have the primary title not be
+   *     the work but the chapter itself, and have a small subtitle to show
+   *     what work it's part of"*); `place` is empty for the opening and the
+   *     notes, which are not numbered chapters;
+   *   · `id` is the chapter heading's own anchor, now on the title;
+   *   · `headingIds` are the ids its headings have in the WHOLE piece.
+   * The opening keeps the work's title and has no running head (`work` unset).
+   */
+  chapter?: { work?: string; place: string; id?: string; headingIds: readonly string[] };
 }
-const { item, linkTitle = false, share = true } = Astro.props;
+const { item, linkTitle = false, share = true, chapter } = Astro.props;
 const contents = Astro.props.contents ?? hasContents(item.bodyMarkdown);
 // The sanitizer already gave every image its lazy/decoding/dimensions; this
 // pass adds srcset through the image service (plan 43 §5), and it lives HERE
@@ -57,7 +71,9 @@ const contents = Astro.props.contents ?? hasContents(item.bodyMarkdown);
 //
 // `headingIds`: every top-level heading carries its name (`#3-inheritance`),
 // for a section link and for the contents to jump to — see `lib/book.ts`.
-const bodyHtml = await enhanceEssayImages(renderMarkdown(item.bodyMarkdown, { headingIds: true }));
+const bodyHtml = await enhanceEssayImages(
+  renderMarkdown(item.bodyMarkdown, { headingIds: chapter ? chapter.headingIds : true }),
+);
 
 // The piece's music (ADR 0044): *this goes with this piece*. It sits at the
 // HEAD, below the title block and above the prose — "press play, then read",
@@ -87,7 +103,15 @@ const pairedTitle = `Music for ${item.title}`;
 ---
 
 <article class="post-article">
-  <h1 class="font-display text-3xl leading-[1.12] font-light sm:text-5xl">
+  {
+    chapter?.work && (
+      <p class="lfr-of-work">
+        {chapter.work}
+        {chapter.place && <span class="lfr-of-n">{chapter.place}</span>}
+      </p>
+    )
+  }
+  <h1 class="font-display text-3xl leading-[1.12] font-light sm:text-5xl" id={chapter?.id}>
     {
       linkTitle ? (
         <a href={`/blog/${item.slug}`} class="hover:text-primary transition-colors">

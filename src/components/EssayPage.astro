@@ -1,0 +1,128 @@
+---
+/*
+  EssayPage — an essay's permalink frame: the way back, the article, the
+  contents beside it, and — for a book read a chapter per page — the turn to
+  the next page at its foot. Shared by `/blog/[slug]` (the whole piece, or its
+  first page) and `/blog/[slug]/[chapter]` (every other page), so the two can
+  never drift into looking like different sites (plan 47, phase B).
+
+  The view — which page, what it shows — is `lib/chapter-page.ts`'s, decided
+  by the route and passed in, because the route also needs it for the tab's
+  title.
+*/
+import { Icon } from 'astro-icon/components';
+import PostArticle from './PostArticle.astro';
+import ContentsRail from './ContentsRail.astro';
+import ContentsDrawer from './ContentsDrawer.astro';
+import { hasContents } from '../lib/book';
+import { totalTime, type EssayPageView } from '../lib/chapter-page';
+import type { WritingItem } from '../lib/blog';
+
+interface Props {
+  /** The whole piece, as loaded. */
+  item: WritingItem;
+  view: EssayPageView;
+}
+const { item, view } = Astro.props;
+const { shown, paged, k, paths, names } = view;
+
+/*
+  ⚠ A BOOK READ A CHAPTER PER PAGE ALWAYS HAS ITS CONTENTS (plan 47 D3): there
+  they are the only way to reach chapter 3 without passing through 2, however
+  few headings each page has. A piece read whole has them from five headings
+  up — the same test PostArticle makes for its icon.
+*/
+const contents = paged || hasContents(item.bodyMarkdown);
+// D4: a page's own read time is under its title; the work's is here.
+const total = paged ? `${totalTime(item.readMinutes)} in all` : undefined;
+/*
+  What the contents need that the page does not show: every page's headings
+  and every page's address, so a row in another chapter can go there. Only for
+  a book read a chapter per page — read whole, the rows are read off the
+  rendered headings (ADR 0045), and a second copy would be a second thing to
+  keep in step.
+*/
+const bookData = paged ? JSON.stringify({ rows: view.rows, ch: k, paths }).replace(/</g, '\\u003c') : undefined;
+const prev = paged && k > 0 ? k - 1 : -1;
+const next = paged && k < paths.length - 1 ? k + 1 : -1;
+---
+
+{
+  /* ⚠ `.reader-back`, THE SHEET'S OWN CLASS, ON PURPOSE. Reader.astro took
+     its words and its mark from this page so a reader is never taught two
+     ways home; sharing the class makes that literally true — the same 44px
+     target, the caret aligned to the prose, the same lean on hover. */
+  /* ⚠ THE CONTENTS TAKE THEIR ROOM FROM THE MARGIN FIRST (styles/contents.css):
+     `.lfr-col` stays centred while the margin can hold the rail, and steps
+     right only as far as it must. Without contents it is the same centred
+     column it always was. */
+}
+<div class="lfr" data-contents-host={contents ? item.slug : undefined} data-book={bookData}>
+  <div class="lfr-frame">
+    {contents && <ContentsRail surface="page" title={item.title} total={total} />}
+    <div class="lfr-col mx-auto w-full max-w-2xl px-5 py-10 sm:py-16">
+      <a href="/blog" class="reader-back" data-feed-return>
+        <Icon name="ph:caret-left" class="size-3.5" />
+        <span data-feed-return-label>The blog</span>
+      </a>
+
+      <div class="prose-measure lfr-article mt-6" data-lf-flashhost>
+        <PostArticle item={shown} contents={contents} chapter={view.chapter} />
+      </div>
+
+      {
+        /* THE TURN, a chapter per page: the next page is one click from where
+           this one ends — the way a book has a next page, rather than sending
+           a reader back up to the contents. Links, not buttons: each page is a
+           real address, and a reader may open the next in a new tab. The
+           opening is named by the work, never "Opening", a word the author
+           never wrote. */
+        paged && (
+          <nav class="lfr-turn" aria-label="Chapters">
+            {prev >= 0 ? (
+              <a href={paths[prev]} class="lfr-turn-btn" rel="prev">
+                <span class="lfr-turn-dir">
+                  <span class="lfr-turn-arrow" aria-hidden="true">
+                    ←
+                  </span>{' '}
+                  Previous
+                </span>
+                <span class="lfr-turn-title">{names[prev]}</span>
+              </a>
+            ) : (
+              <span class="lfr-turn-btn" aria-hidden="true" />
+            )}
+            {next >= 0 && (
+              <a href={paths[next]} class="lfr-turn-btn lfr-turn-next" rel="next">
+                <span class="lfr-turn-dir">
+                  Next{' '}
+                  <span class="lfr-turn-arrow" aria-hidden="true">
+                    →
+                  </span>
+                </span>
+                <span class="lfr-turn-title">{names[next]}</span>
+              </a>
+            )}
+          </nav>
+        )
+      }
+
+      {
+        /* ⚠ AND AGAIN AT THE FOOT, which is the half the sheet already had and
+      this page did not. Reader.astro: the bottom control "is the half
+      that earns the change" — a reader who has just finished an essay
+      averaging 5,700 characters is at the far end of it, and the only
+      explicit way back was thousands of pixels up. The site footer's
+      "Blog" is below this, but it is a row of furniture, not an answer to
+      "where do I go now?" */
+      }
+      <div class="mt-8">
+        <a href="/blog" class="reader-back" data-feed-return>
+          <Icon name="ph:caret-left" class="size-3.5" />
+          <span data-feed-return-label>The blog</span>
+        </a>
+      </div>
+    </div>
+  </div>
+  {contents && <ContentsDrawer surface="page" title={item.title} total={total} />}
+</div>

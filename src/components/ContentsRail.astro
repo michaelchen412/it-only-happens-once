@@ -19,8 +19,10 @@ interface Props {
   surface: 'page' | 'sheet';
   /** The work's name, when it is known here (the page). The sheet's is set on each open. */
   title?: string;
+  /** A book read a chapter per page: the work's whole read time (plan 47 D4). */
+  total?: string;
 }
-const { surface, title = '' } = Astro.props;
+const { surface, title = '', total } = Astro.props;
 /*
   ⚠ THE FOLD POINTS THE WAY THE FOLD GOES, so it differs by surface (Michael,
   2026-12-05: "does it make sense that the icon … is facing left when it moves
@@ -46,6 +48,7 @@ const fold = surface === 'sheet' ? 'ph:caret-line-right' : 'ph:caret-line-left';
     </div>
     {/* The work, and the way to its beginning (plan 47 · R1). */}
     <button type="button" class="lfr-work" data-lfr-start title="Go to the beginning">{title}</button>
+    {total && <p class="lfr-total">{total}</p>}
     <div class="lfr-rail-body" data-lf-scrollbox>
       <ol class="lf-list" data-lfr-list></ol>
     </div>

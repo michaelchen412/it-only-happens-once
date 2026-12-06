@@ -1,0 +1,79 @@
+---
+/*
+  /blog/[slug]/[chapter] — a page of a book read a chapter per page (plan 47,
+  phase B). The work's own address, `/blog/[slug]`, is its first page; this is
+  every other one, named by its chapter's heading (D1: readable — and a renamed
+  heading is the honest moment for an old link to stop finding it).
+
+  ⚠ NO LINK THAT EVER WORKED ENDS IN A 404 WHILE THE WORK EXISTS:
+    · a chapter's own name             → that page;
+    · a heading INSIDE a chapter       → its page, at that heading;
+    · a name that is no heading now    → the work's first page (D1);
+    · the work read whole again (or never chaptered, or lost its chapters)
+                                       → the whole page, at that heading (D5).
+  The work's own first page named here (`/blog/w/chapter-one` when the book
+  has no opening) goes to `/blog/w`, its one address. Only a work that does
+  not exist — or is not published, to anyone but Michael — is a 404, on its
+  own permalink.
+
+  ⚠ EVERY REDIRECT IS 302, NONE 301. Each answer above depends on the work's
+  current headings and format, both of which the author can change tomorrow;
+  a permanent redirect would be cached by browsers and crawlers past the
+  moment it stopped being true.
+
+  The rest — the preview rule for drafts, the cache headers — is the
+  permalink's, for the permalink's reasons (`../[slug].astro`).
+*/
+import SiteLayout from '../../../layouts/SiteLayout.astro';
+import EssayPage from '../../../components/EssayPage.astro';
+import PreviewBar from '../../../components/PreviewBar.astro';
+import { getWritingBySlug } from '../../../lib/blog';
+import { essayPage } from '../../../lib/chapter-page';
+import { partPath, readsInChapters, resolveChapter } from '../../../lib/book';
+import { toPlainText } from '../../../lib/markdown';
+import { PRIVATE_PAGE, PUBLIC_PAGE } from '../../../lib/http-cache';
+
+const { slug = '', chapter = '' } = Astro.params;
+const isAdmin = Astro.locals.user?.app_metadata?.role === 'admin';
+const item = slug ? await getWritingBySlug(Astro.locals.supabase, slug, { includeUnpublished: isAdmin }) : null;
+
+// No such work: the work's own permalink says so, in its words.
+if (!item) return Astro.redirect(`/blog/${encodeURIComponent(slug)}`, 302);
+
+const book = essayPage(item, 0).book;
+const at = resolveChapter(book, chapter);
+if (!readsInChapters(item.readerFormat, book)) {
+  // D5: read whole — the same heading on the one page, if it is still one.
+  const hash = book.outline.some((r) => r.slug === chapter) ? `#${chapter}` : '';
+  return Astro.redirect(`/blog/${slug}${hash}`, 302);
+}
+const path = partPath(slug, book, at.k);
+if (path !== `/blog/${slug}/${chapter}`) {
+  // Not a page's own address: the page it belongs to, at the heading named.
+  return Astro.redirect(`${path}${at.hash ? `#${at.hash}` : ''}`, 302);
+}
+
+const view = essayPage(item, at.k);
+const preview =
+  item.status !== 'published' ? { status: item.status, editHref: `/admin/fragments#edit=${item.id}` } : null;
+Astro.response.headers.set('Cache-Control', preview ? PRIVATE_PAGE : PUBLIC_PAGE);
+
+// The chapter, then the work — what a tab, a bookmark or a shared card should
+// say first.
+const title = `${view.shown.title} · ${item.title}`;
+const description = toPlainText(view.shown.bodyMarkdown).slice(0, 200);
+---
+
+<SiteLayout title={title} active="blog" description={description} ogType="article" image={`/og/${slug}.png`}>
+  {preview && <PreviewBar status={preview.status} editHref={preview.editHref} />}
+  <EssayPage item={item} view={view} />
+</SiteLayout>
+
+<script>
+  // The permalink's own two boots — the ways back, and the contents.
+  import { initFeedReturn } from '../../../scripts/feed-return';
+  import { onPage } from '../../../scripts/page';
+  import { bootPageContents } from '../../../scripts/reading-contents';
+  initFeedReturn();
+  onPage(bootPageContents);
+</script>

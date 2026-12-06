@@ -16,7 +16,13 @@
 // The rows are read off the rendered headings, whose ids the renderer gave
 // them (`lib/book.ts` · `headingIds`): the outline a reader sees is the
 // headings the page has, by construction.
+//
+// ⚠ EXCEPT A BOOK READ A CHAPTER PER PAGE (plan 47, phase B), whose other
+// chapters are not on the page. There the server sends the whole outline and
+// every page's address (`data-book`, EssayPage.astro), and a row in another
+// chapter is a link to its page.
 
+import { navigate } from 'astro:transitions/client';
 import type { OutlineRow } from '../lib/book';
 import { closeWithExit, openDialog } from './dialog-close';
 import { glide } from './outline-tree';
@@ -71,9 +77,10 @@ function remember(slug: string, on: boolean): void {
  * piece's own URL anyway. A button that copies, not an `<a href="#…">`: a
  * click on a same-page hash link in the sheet would close it.
  */
-function anchors(ctl: ReadingOutline, toastHost: HTMLElement, slug: string): void {
+function anchors(ctl: ReadingOutline, toastHost: HTMLElement, path: string): void {
   ctl.els.forEach((el, i) => {
-    if (!el || !el.id || el.querySelector(':scope > .lfr-anchor')) return;
+    // Not on a chapter's title: a link to the chapter is its page's address.
+    if (!el || !el.id || el.tagName === 'H1' || el.querySelector(':scope > .lfr-anchor')) return;
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'lfr-anchor';
@@ -81,7 +88,7 @@ function anchors(ctl: ReadingOutline, toastHost: HTMLElement, slug: string): voi
     b.setAttribute('aria-label', `Copy a link to “${ctl.entries[i].text}”`);
     b.addEventListener('click', async (e) => {
       e.stopPropagation();
-      const u = new URL(`/blog/${encodeURIComponent(slug)}`, location.origin);
+      const u = new URL(path, location.origin);
       u.hash = el.id;
       let said = 'Link copied';
       try {
@@ -226,6 +233,16 @@ function nameWork(roots: HTMLElement[], article: Element): void {
   }
 }
 
+/**
+ * The article's text — `.reading`. ⚠ A PAGE CAN HAVE NONE: a chapter whose
+ * heading is followed straight by the next one is a title and nothing else
+ * (PostArticle renders no `.reading` for an empty body), and its contents are
+ * then the only way on, so they must still work. An empty stand-in has no
+ * headings to pair, which is exactly what that page has.
+ */
+const textOf = (article: Element | null | undefined): HTMLElement | null =>
+  article ? (article.querySelector<HTMLElement>(':scope > .reading') ?? document.createElement('div')) : null;
+
 /** The icon PostArticle rendered, when this piece has contents. */
 const markOf = (article: Element | null | undefined) =>
   article?.querySelector<HTMLButtonElement>(':scope > h1 + div [data-contents]') ?? null;
@@ -236,7 +253,7 @@ export function bootPageContents(page: PageScope): void {
   const rail = document.getElementById('lfr-rail-page');
   const drawer = document.getElementById('lfr-drawer-page') as HTMLDialogElement | null;
   const article = host?.querySelector('article.post-article');
-  const reading = article?.querySelector<HTMLElement>(':scope > .reading');
+  const reading = textOf(article);
   const mark = markOf(article);
   const slug = host?.dataset.contentsHost ?? '';
   if (!host || !rail || !drawer || !article || !reading || !mark || !slug) return;
@@ -249,9 +266,36 @@ export function bootPageContents(page: PageScope): void {
     viewBottom: () => window.innerHeight,
   };
   const lists = [rail, drawer].map((r) => r.querySelector<HTMLElement>('[data-lfr-list]')!);
-  const ctl = new ReadingOutline(surface, reading, rowsOf(reading), -1, lists, () => {});
+  const book = bookOf(host);
+  /*
+    A row on another page of the book: that page, at that heading — or at its
+    top, for the chapter's own row. A section link someone ARRIVED with that
+    names another page (shared when the work was read whole, or from its
+    first page) replaces this history entry rather than adding one, so Back
+    leaves the book instead of returning to a page they never saw.
+  */
+  let arriving = false;
+  const elsewhere = (row: OutlineRow) => {
+    if (!book) return;
+    // By slug: the outline hands back its own copy of the row.
+    const top = Math.min(...book.rows.map((x) => x.level));
+    const own = book.rows.find((r) => r.ch === row.ch && r.level === top);
+    const to = `${book.paths[row.ch]}${own?.slug === row.slug ? '' : `#${row.slug}`}`;
+    void navigate(to, { history: arriving ? 'replace' : 'auto' });
+  };
+  const ctl = book
+    ? new ReadingOutline(
+        surface,
+        reading,
+        book.rows,
+        book.ch,
+        lists,
+        elsewhere,
+        article.querySelector<HTMLElement>(':scope > h1'),
+      )
+    : new ReadingOutline(surface, reading, rowsOf(reading), -1, lists, () => {});
   page.cleanup(() => ctl.destroy());
-  anchors(ctl, document.body, slug);
+  anchors(ctl, document.body, book ? book.paths[book.ch] : `/blog/${encodeURIComponent(slug)}`);
 
   const contents = wireContents(
     page,
@@ -260,7 +304,8 @@ export function bootPageContents(page: PageScope): void {
     drawer,
     () => ctl,
     () => slug,
-    () => void glide(surface.scroller, 0),
+    // The beginning: the book's first page, from any other.
+    () => (book && book.ch > 0 ? void navigate(book.paths[0]) : void glide(surface.scroller, 0)),
   );
   contents.restore(remembered(slug));
   contents.add(mark);
@@ -271,7 +316,21 @@ export function bootPageContents(page: PageScope): void {
   // the id (and `scroll-margin-top` cleared the bar); this lands it again once
   // the fonts have settled the layout, marks the row, and focuses the heading.
   const h = decodeURIComponent(location.hash.slice(1));
-  if (h) void document.fonts.ready.then(() => ctl.goToSlug(h, true));
+  if (h)
+    void document.fonts.ready.then(() => {
+      arriving = true;
+      ctl.goToSlug(h, true);
+      arriving = false;
+    });
+}
+
+/** A book read a chapter per page: its whole outline, this page, and every page's address. */
+function bookOf(host: HTMLElement): { rows: OutlineRow[]; ch: number; paths: string[] } | null {
+  try {
+    return host.dataset.book ? JSON.parse(host.dataset.book) : null;
+  } catch {
+    return null;
+  }
 }
 
 // ── The reading sheet ────────────────────────────────────────────────────────
@@ -318,7 +377,7 @@ export function bootSheetContents(page: PageScope): void {
     ctl?.destroy();
     ctl = null;
     const article = inner.querySelector('article.post-article');
-    const reading = article?.querySelector<HTMLElement>(':scope > .reading');
+    const reading = textOf(article);
     const mark = markOf(article);
     if (!article || !reading || !mark) {
       contents.restore(false);
