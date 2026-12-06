@@ -8,7 +8,8 @@
   creating) and `<name>` (the display text) — so the save action prefers the id
   and only creates-by-name when the id is absent.
 
-  Options are `{ id, name, authorId? }`. The component doesn't couple Author→Work
+  Options are `{ id, name, authorId?, detail? }` — `detail` a muted second line
+  that typing also finds (who made a work). The component doesn't couple Author→Work
   itself; the parent scopes the Work list with setOptions() and reads a pick's
   authorId from the `combo:change` event to keep the two fields coherent (see
   FragmentSheet). `combo:change` fires only on USER edits — the programmatic
@@ -23,6 +24,7 @@ interface Option {
   id: string;
   name: string;
   authorId?: string | null;
+  detail?: string;
 }
 interface Props {
   name: string;
@@ -112,6 +114,12 @@ const { name, idName, noun, label, options = [], placeholder = '', id, class: cl
     border-radius: var(--radius-field);
     cursor: pointer;
   }
+  /* An option's second line (`detail`), when it has one: who made a work. */
+  .entity-combo__detail {
+    display: block;
+    font-size: 0.72rem;
+    color: var(--text-faint);
+  }
   .entity-combo__opt.is-active,
   .entity-combo__opt:hover {
     background: var(--color-base-200);
@@ -144,7 +152,17 @@ const { name, idName, noun, label, options = [], placeholder = '', id, class: cl
   .entity-combo__opt--create b {
     font-weight: 600;
   }
+  /* ⚠ INLINE-FLEX, NOT THE SPAN'S DEFAULT: Tailwind's base makes every `svg` a
+     block, and a block inside an inline span breaks the line — so the ＋ sat
+     alone on a row above "Add work “…”", in every sheet that has this combo
+     (found 2026-12-06, in the long-form lab's citing sheet). */
   .entity-combo__plus {
+    display: inline-flex;
+    vertical-align: -0.1em;
     margin-right: 0.15rem;
+  }
+  .entity-combo__plus svg {
+    width: 0.9em;
+    height: 0.9em;
   }
 </style>

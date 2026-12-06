@@ -6,6 +6,13 @@ if (!customElements.get('entity-combo')) {
     id: string;
     name: string;
     authorId?: string | null;
+    /**
+     * A muted second line — who made a work, what it is. Optional, and found by
+     * as well as shown: typing a maker finds the work. It ranks after every
+     * match on the name, so a name match is still what Enter takes. (Added for
+     * the long-form lab's citing sheet, plan 47 · step 5.)
+     */
+    detail?: string;
   }
   type Row = { create?: boolean; opt?: Opt; name: string };
 
@@ -130,12 +137,14 @@ if (!customElements.get('entity-combo')) {
       }
       const starts: Opt[] = [];
       const contains: Opt[] = [];
+      const byDetail: Opt[] = [];
       for (const o of this.options) {
         const at = fold(o.name).indexOf(q);
         if (at === 0) starts.push(o);
         else if (at > 0) contains.push(o);
+        else if (o.detail && fold(o.detail).includes(q)) byDetail.push(o);
       }
-      const all = starts.concat(contains);
+      const all = starts.concat(contains, byDetail);
       return { list: all.slice(0, MAX_ROWS), more: Math.max(0, all.length - MAX_ROWS) };
     }
     private renderMenu() {
@@ -182,6 +191,12 @@ if (!customElements.get('entity-combo')) {
           li.append(plus, document.createTextNode(` Add ${this.noun} “`), b, document.createTextNode('”'));
         } else {
           li.textContent = row.name;
+          if (row.opt?.detail) {
+            const d = document.createElement('span');
+            d.className = 'entity-combo__detail';
+            d.textContent = row.opt.detail;
+            li.append(d);
+          }
         }
         li.addEventListener('click', () => this.pick(i));
         this.menu.appendChild(li);
