@@ -25,6 +25,8 @@ import { enhanceEssayImages } from '../lib/essay-images';
 import { hasContents } from '../lib/book';
 import { bookData, essayPage, readingHtml, type EssayPageView } from '../lib/chapter-page';
 import { embedForUrl } from '../lib/media';
+import { withApparatus } from '../lib/apparatus';
+import '../styles/notes.css';
 import type { WritingItem } from '../lib/blog';
 
 interface Props {
@@ -56,7 +58,15 @@ interface Props {
    */
   view?: EssayPageView;
 }
-const { item: work, linkTitle = false, share = true } = Astro.props;
+const { linkTitle = false, share = true } = Astro.props;
+/*
+  The notes and citations (ADR 0048). The permalink routes resolve them before
+  working out the page (the Notes are a book's last page); every other surface
+  — the feed's template, a suite's, the composer's Read — arrives here with
+  the piece as stored, and it is resolved here. `withApparatus` returns an
+  item it has already seen as it is.
+*/
+const work = await withApparatus(Astro.locals.supabase, Astro.props.item);
 const view = Astro.props.view ?? essayPage(work, 0);
 /*
   On a chapter's page, `item` is the CHAPTER — its title, its text without its

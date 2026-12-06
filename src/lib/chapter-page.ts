@@ -23,6 +23,7 @@ import {
 } from './book';
 import type { WritingItem } from './blog';
 import { readingMinutes, renderMarkdown, toPlainText } from './markdown';
+import { dressReading, marksIn, type MarkPlace } from './apparatus';
 
 export interface EssayPageView {
   /** What PostArticle renders: the whole piece, or one page of it. */
@@ -105,7 +106,27 @@ export function totalTime(minutes: number): string {
  * every page (`partHeadingIds`).
  */
 export function readingHtml(view: EssayPageView): string {
-  return renderMarkdown(view.shown.bodyMarkdown, { headingIds: view.chapter ? view.chapter.headingIds : true });
+  const html = renderMarkdown(view.shown.bodyMarkdown, { headingIds: view.chapter ? view.chapter.headingIds : true });
+  /*
+    The notes and citations (ADR 0048): each mark opens its note, and each
+    number in the Notes list leads back to its mark. Here, so the page, the
+    sheet and find's index (`pages.json`) are dressed by one hand. In a book
+    read a chapter per page the Notes are on the last page and most marks are
+    not — so a number leads to the page its mark is on (`data-read` turns the
+    reading sheet there; on the permalink, the address does).
+  */
+  const notes = view.shown.notes;
+  if (!notes?.length) return html;
+  let place: MarkPlace | undefined;
+  if (view.paged) {
+    const pageOf = new Map<number, number>();
+    view.book.parts.forEach((p, k) => marksIn(p.body).forEach((n) => pageOf.set(n, k)));
+    place = (n) => {
+      const k = pageOf.get(n);
+      return k === undefined || k === view.k ? null : { href: view.paths[k], read: view.reads[k] };
+    };
+  }
+  return dressReading(html, notes, place);
 }
 
 /**

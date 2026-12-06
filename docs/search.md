@@ -37,7 +37,7 @@ Key exports (`search-highlight.ts`):
 | `MIN_SEARCH` | Minimum term length before search activates (see §3). Shared by server + client so they never disagree. |
 | `highlight(text, term)` | Inline highlight of a short field (title, attribution) — every match. |
 | `excerpts(text, term, ctx, maxHits)` | Windowed, **bounded** excerpts for long bodies (see §4). |
-| `toPlain(md)` | Strips Markdown → readable text before excerpting. |
+| `toPlain(md)` | Strips Markdown → readable text before excerpting. A note's words stay (a match inside one is a match); its `^[ ]` and a citation's `[@key]` go ([ADR 0048](adr/0048-notes-and-citations.md)). |
 | `hasMatch(text, term)` | Boolean match test. |
 
 `ranges()` uses `indexOf` in a loop (not `RegExp`), so the term needs **no regex escaping** — a search for `c++` or `(34)` just works. This is a correctness lesson, not a micro-opt: the moment you build a `RegExp` from user input you inherit escaping bugs and ReDoS risk.

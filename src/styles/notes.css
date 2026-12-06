@@ -1,0 +1,98 @@
+/* A piece's notes and citations, as a reader sees them (ADR 0048; plan 47 ·
+   C2). The markup is `lib/apparatus.ts`'s (`dressReading`); the popover is
+   Reveal's own box (`Reveal.astro`), so only what differs is here. Settled on
+   the lab's reading bench (2026-12-06). */
+
+/* A note's mark: a raised numeral in the text's own colour — the Reveal
+   register, where the words (here the number) are the control. Sans and
+   lining, so "12" reads as a number and not as two letters of the line. */
+.reading .lfn .rv__trigger {
+  font-family: var(--font-sans);
+  font-size: 0.68em;
+  font-variant-numeric: lining-nums tabular-nums;
+  vertical-align: super;
+  /* ⚠ A LINE BOX OF 1, NOT 0. `line-height: 0` is what usually stops a raised
+     numeral prising its line open — and on an inline-block button it is also
+     a 0px-tall hit box that nothing can press (measured: 11×0). At 1 the
+     numeral is 0.68em tall, raised, and the line it sits in does not grow. */
+  line-height: 1;
+  padding-inline: 0.05em 0.12em;
+  position: relative;
+}
+/* A numeral 8px wide is too small a target, and padding big enough to fix
+   that shows as a gap after the word ("asked. ¹"). The target grows
+   invisibly instead, around the numeral, moving nothing. */
+.reading .lfn .rv__trigger::before {
+  content: '';
+  position: absolute;
+  inset: -0.5em -0.45em;
+}
+.lfn-pop {
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+.lfn-pop-n {
+  font-family: var(--font-sans);
+  font-size: 0.8em;
+  font-variant-numeric: lining-nums;
+  color: var(--color-primary);
+  margin-inline-end: 0.3em;
+}
+
+/* Where a number in the Notes list leads back to: the mark, shown in the
+   middle of the view (`reading-notes.ts`), or — arriving by its address on a
+   book's page — under the site bar. Lit briefly, so the eye finds it. */
+.reading .lfn {
+  scroll-margin-top: 6rem;
+  border-radius: 3px;
+}
+.reading .lfn.lfn-lit,
+.reading .lfn:target {
+  animation: lfn-lit 1.4s ease-out;
+}
+@keyframes lfn-lit {
+  from {
+    background: color-mix(in oklab, var(--color-primary) 22%, transparent);
+  }
+  to {
+    background: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reading .lfn.lfn-lit,
+  .reading .lfn:target {
+    animation: none;
+    background: color-mix(in oklab, var(--color-primary) 14%, transparent);
+  }
+}
+
+/* THE NOTES LIST NUMBERS ITSELF WITH LINKS: the number, hung in the margin
+   where the list's marker was, is the way back to the mark. Its own markers
+   give way, so there is one number, not two. */
+.reading ol:has(> li.lfn-note) {
+  list-style: none;
+  padding-left: 0;
+}
+.reading li.lfn-note {
+  position: relative;
+  padding-left: 2.25em;
+}
+.reading .lfn-num {
+  position: absolute;
+  left: 0;
+  width: 1.75em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  text-decoration: none !important;
+}
+.reading .lfn-num:hover,
+.reading .lfn-num:focus-visible {
+  color: var(--color-primary);
+}
+/* Notes and Sources set smaller than the text: they are the text's own, but
+   not its voice. The Sources are the list after the heading after the Notes. */
+.reading ol:has(> li.lfn-note),
+.reading ol:has(> li.lfn-note) + :is(h2, h3, h4, h5, h6) + ul {
+  font-size: 0.92em;
+}

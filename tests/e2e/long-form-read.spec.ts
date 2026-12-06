@@ -462,6 +462,29 @@ test.describe('the long-form lab · reading', () => {
       expect(writes).toEqual([]);
     });
 
+    // The shipped path (ADR 0048 · C2): the popover is drawn by `readingHtml`
+    // and the way back is `scripts/reading-notes.ts` — a scroll, never a hash.
+    test('a number in the Notes list leads back to its mark — on the page, and in the sheet without closing it', async ({
+      page,
+    }) => {
+      await open(page, '?piece=notes');
+      const num = page_(page).locator('li#lfn-3 .lfn-num');
+      await expect(num).toHaveText('3.');
+      await num.click();
+      const mark = page_(page).locator('.lfn[data-lfn="3"]');
+      await expect(mark).toBeInViewport();
+      await expect(mark.locator('.rv__trigger')).toBeFocused();
+      expect(new URL(page.url()).hash).toBe('');
+
+      await open(page, '?piece=notes&surface=sheet');
+      const sheet = page.locator('#site-reader');
+      await expect(sheet).toHaveAttribute('open', '');
+      await sheet.locator('li#lfn-3 .lfn-num').click();
+      await expect(sheet.locator('.lfn[data-lfn="3"]')).toBeInViewport();
+      await expect(sheet).toHaveAttribute('open', '');
+      await expect(page).toHaveURL(/#read=lab-piece$/);
+    });
+
     test('in the margin where there is room; popovers where there is not', async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await open(page, '?piece=notes&notes=margin');

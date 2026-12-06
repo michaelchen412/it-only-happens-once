@@ -63,6 +63,13 @@ export interface WritingItem {
    * reads as whole.
    */
   readerFormat?: ReaderFormat;
+  /**
+   * Each note's HTML, at [n - 1], once the body's notes and citations have
+   * been resolved for reading (`lib/apparatus.ts` · `withApparatus`, ADR
+   * 0048) — and `bodyMarkdown` then carries their marks and the Notes and
+   * Sources at its end. Absent until then; empty for a piece with none.
+   */
+  notes?: string[];
 }
 
 export interface QuoteItem {

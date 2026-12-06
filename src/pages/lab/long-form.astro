@@ -203,6 +203,13 @@ const lender =
 item = {
   ...item,
   bodyMarkdown: app.body,
+  /*
+    POPOVER IS THE SHIPPED ONE (decision 1), so it is drawn by the shipped
+    hand: with the notes on the item, `readingHtml` makes each mark a Reveal
+    and each number a way back (`lib/apparatus.ts` · `dressReading`). Margin
+    and end are the bench's still, drawn in the browser from the bare marks.
+  */
+  ...(noteStyle === 'popover' ? { notes: app.notes } : {}),
   ...(lender && !item.neighbourhood ? { subjects: lender.subjects, neighbourhood: lender.neighbourhood } : {}),
 };
 const b = bookOf(item.bodyMarkdown);
@@ -962,6 +969,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   import { glide } from '../../scripts/outline-tree';
   import type { OutlineRow } from '../../lib/book';
   import { initReveal } from '../../scripts/reveal';
+  import { initReadingNotes } from '../../scripts/reading-notes';
   import { enhanceNotes, mountMargin, wireFolds, type NotesData } from './_long-form/notes-reading';
 
   interface Data {
@@ -996,6 +1004,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     if (data.notes) {
       const notes = data.notes;
       initReveal();
+      // The shipped way back from a note's number (`scripts/reading-notes.ts`).
+      if (notes.style === 'popover') initReadingNotes();
       const host = document.querySelector<HTMLElement>('[data-lfr-page]');
       if (host) enhanceNotes(host, notes);
       document

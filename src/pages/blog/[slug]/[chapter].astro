@@ -28,6 +28,7 @@ import SiteLayout from '../../../layouts/SiteLayout.astro';
 import EssayPage from '../../../components/EssayPage.astro';
 import PreviewBar from '../../../components/PreviewBar.astro';
 import { getWritingBySlug } from '../../../lib/blog';
+import { withApparatus } from '../../../lib/apparatus';
 import { essayPage } from '../../../lib/chapter-page';
 import { partPath, readsInChapters, resolveChapter } from '../../../lib/book';
 import { toPlainText } from '../../../lib/markdown';
@@ -35,7 +36,9 @@ import { PRIVATE_PAGE, PUBLIC_PAGE } from '../../../lib/http-cache';
 
 const { slug = '', chapter = '' } = Astro.params;
 const isAdmin = Astro.locals.user?.app_metadata?.role === 'admin';
-const item = slug ? await getWritingBySlug(Astro.locals.supabase, slug, { includeUnpublished: isAdmin }) : null;
+const loaded = slug ? await getWritingBySlug(Astro.locals.supabase, slug, { includeUnpublished: isAdmin }) : null;
+// Notes first (ADR 0048): they are the book's last page, so they decide which pages there are.
+const item = loaded ? await withApparatus(Astro.locals.supabase, loaded) : null;
 
 // No such work: the work's own permalink says so, in its words.
 if (!item) return Astro.redirect(`/blog/${encodeURIComponent(slug)}`, 302);
@@ -80,6 +83,9 @@ const description = toPlainText(view.shown.bodyMarkdown).slice(0, 200);
   import { initFeedReturn } from '../../../scripts/feed-return';
   import { onPage } from '../../../scripts/page';
   import { bootPageContents } from '../../../scripts/reading-contents';
+  import { initReadingNotes } from '../../../scripts/reading-notes';
   initFeedReturn();
   onPage(bootPageContents);
+  // Its notes (ADR 0048): the marks open, and the Notes list leads back to them.
+  initReadingNotes();
 </script>

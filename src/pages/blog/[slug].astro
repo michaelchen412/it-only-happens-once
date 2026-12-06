@@ -27,6 +27,7 @@ import PreviewBar from '../../components/PreviewBar.astro';
 import QuoteArticle from '../../components/QuoteArticle.astro';
 import { essayPage } from '../../lib/chapter-page';
 import { getWritingBySlug } from '../../lib/blog';
+import { withApparatus } from '../../lib/apparatus';
 import { getQuotePage } from '../../lib/quote-page';
 import { toPlainText } from '../../lib/markdown';
 import { PRIVATE_PAGE, PUBLIC_PAGE } from '../../lib/http-cache';
@@ -54,12 +55,18 @@ const isAdmin = Astro.locals.user?.app_metadata?.role === 'admin';
   what lets a "related" row inside a sheet open the next piece in the same
   sheet rather than stranding the reader on a bare permalink (2026-11-09).
 */
-const [item, quote] = slug
+const [loaded, quote] = slug
   ? await Promise.all([
       getWritingBySlug(Astro.locals.supabase, slug, { includeUnpublished: isAdmin }),
       getQuotePage(Astro.locals.supabase, slug, { includeUnpublished: isAdmin }),
     ])
   : [null, null];
+/*
+  The essay's notes and citations, resolved BEFORE its pages are worked out
+  (ADR 0048): the Notes are a section of the piece, and a book read a chapter
+  per page keeps them on its last page.
+*/
+const item = loaded ? await withApparatus(Astro.locals.supabase, loaded) : null;
 
 const found = item ?? quote;
 
@@ -183,8 +190,11 @@ const title = item ? item.title : quote ? `${quoteTitle}${quoteTitle.length < 70
   import { initFeedReturn } from '../../scripts/feed-return';
   import { onPage } from '../../scripts/page';
   import { bootPageContents } from '../../scripts/reading-contents';
+  import { initReadingNotes } from '../../scripts/reading-notes';
   initFeedReturn();
   // The contents (plan 47): only where the piece offers them — the boot looks
   // for its own elements and does nothing on a quote or a short essay.
   onPage(bootPageContents);
+  // Its notes (ADR 0048): the marks open, and the Notes list leads back to them.
+  initReadingNotes();
 </script>

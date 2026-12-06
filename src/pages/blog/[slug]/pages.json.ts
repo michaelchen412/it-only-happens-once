@@ -21,6 +21,7 @@
 */
 import type { APIRoute } from 'astro';
 import { getWritingBySlug } from '../../../lib/blog';
+import { withApparatus } from '../../../lib/apparatus';
 import { essayPage, readingHtml } from '../../../lib/chapter-page';
 import { PRIVATE_PAGE, PUBLIC_PAGE } from '../../../lib/http-cache';
 
@@ -29,7 +30,9 @@ export const prerender = false;
 export const GET: APIRoute = async ({ params, locals }) => {
   const slug = params.slug ?? '';
   const isAdmin = locals.user?.app_metadata?.role === 'admin';
-  const item = slug ? await getWritingBySlug(locals.supabase, slug, { includeUnpublished: isAdmin }) : null;
+  const loaded = slug ? await getWritingBySlug(locals.supabase, slug, { includeUnpublished: isAdmin }) : null;
+  // As the pages have it (ADR 0048): the notes resolved, so the Notes page and every mark are indexed as shown.
+  const item = loaded ? await withApparatus(locals.supabase, loaded) : null;
   const first = item ? essayPage(item, 0) : null;
   if (!item || !first?.paged) {
     return new Response(JSON.stringify({ error: 'not a book read a chapter per page' }), {

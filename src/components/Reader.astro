@@ -146,6 +146,7 @@ const { returnLabel, room, contents = true } = Astro.props;
   import { renderTimestamps } from '../scripts/timestamp';
   import { onPage } from '../scripts/page';
   import { bootSheetContents } from '../scripts/reading-contents';
+  import { initReadingNotes } from '../scripts/reading-notes';
 
   /**
    * ⚠ THE SHEET CARRIES THE BEHAVIOUR FOR THE CONTENT IT MATERIALISES, and it
@@ -178,6 +179,10 @@ const { returnLabel, room, contents = true } = Astro.props;
    */
   initReveal();
   initShareMark();
+  // A long piece's notes (ADR 0048): each mark is a Reveal (paired above), and
+  // a number in its Notes list leads back by scrolling the sheet — never by the
+  // hash, which is the sheet's own open state.
+  initReadingNotes();
   // The contents of whatever long piece the sheet opens (plan 47) — rebuilt on
   // every fill, from the headings the piece rendered.
   onPage(bootSheetContents);

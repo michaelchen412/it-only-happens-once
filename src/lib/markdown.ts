@@ -12,6 +12,7 @@ import sanitizeHtml from 'sanitize-html';
 import { headingSlugger, headingTextOf } from './book';
 import { imageDims } from './essay-image-attrs';
 import { countWords, minutesForWords } from './reading';
+import { stripApparatus } from './apparatus-syntax';
 import { MIN_SEARCH, highlight } from './search-highlight';
 
 marked.setOptions({ gfm: true, breaks: false });
@@ -263,7 +264,18 @@ export function renderMarkdown(md: string | null | undefined, opts: RenderOption
  * boundaries become spaces so paragraphs don't run together.
  */
 export function toPlainText(md: string | null | undefined): string {
-  const html = renderMarkdown(md);
+  /*
+    ⚠ THE AUTHOR'S SENTENCES ONLY: notes and citations go (ADR 0048). A
+    lede, an RSS description, a meta description and a read time are all
+    made here, and none of them is a note's aside or a `[@key]`. Twice over,
+    because a body may arrive as written (`^[…]`, `[@…]`) or as a reader's
+    page has it after `withApparatus` (its numbered marks — "asked.³" is not
+    a word with a 3 in it).
+  */
+  const html = renderMarkdown(md ? stripApparatus(md, 'text') : md).replace(
+    /<sup><a href="#lfn-\d+">\d+<\/a><\/sup>/g,
+    '',
+  );
   if (!html) return '';
   return html
     .replace(/<\/(p|h[1-6]|li|blockquote|div|pre|tr)>/gi, ' ') // block ends → space

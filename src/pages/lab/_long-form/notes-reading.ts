@@ -90,6 +90,11 @@ export function enhanceNotes(root: ParentNode, data: NotesData) {
   notes?.classList.add('lfn-list');
   notes?.querySelectorAll(':scope > li').forEach((li, k) => {
     li.id = `lfn-${k + 1}`;
+    // Drawn already by the shipped `readingHtml` (popover), or written as the
+    // list's leading link by the shipped `apparatus` — that link becomes the
+    // number rather than gaining a second one.
+    if (li.querySelector(':scope > .lfn-num')) return;
+    li.querySelector(':scope > a[href^="#lfn-ref-"]:first-child')?.remove();
     const num = document.createElement('a');
     num.href = `#lfn-ref-${k + 1}`;
     num.className = 'lfn-num';

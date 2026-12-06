@@ -60,9 +60,35 @@ breaks.**
    saved version of one, cites the work. A slug lives in `works` or in
    `work_aliases`, never both (triggers on both tables).
 
-The reading and writing halves — how a note opens for a reader, the Notes and
-Sources at the end, the citing sheet in the writing sheet, what publishing
-checks — are added to this record as they ship (phase C, steps C2–C3).
+6. **A reader opens a note where it is** (decision 1). Each note or citation
+   is a numbered mark, and the mark is a `Reveal` — the site's register for
+   "there is more behind this": the numeral is the control, and the note
+   opens in the top layer (a bottom sheet on a phone). One behaviour on the
+   permalink, a chapter's page and the reading sheet.
+
+7. **The Notes are written out, then the Sources** (decision 2), as the
+   piece's last top-level section — the author's own apparatus, as a book
+   has it, which the contents already reach. Each note's number is the way
+   back to its mark; no "↩" (*"it just doesnt look clean"*). A book read a
+   chapter per page numbers its notes through the book and keeps them on its
+   last page, where a number leads to the page its mark is on.
+
+8. **Resolved once, on the server, before the pages are cut.** Where a piece
+   is loaded for reading (`lib/apparatus.ts` · `withApparatus`), the body is
+   rewritten with its marks and its end matter, and each note's HTML rides on
+   the item; every page's HTML is then dressed by one function
+   (`readingHtml`), so the permalink, the feed's template, a fetched page in
+   the sheet and find's index (`pages.json`) are the same markup. A key
+   resolves through `works.slug`, then `work_aliases`. A failed read of the
+   Library is an error page, never "no work is keyed …", which a cache would
+   keep as true.
+
+9. **Text that is not the page leaves them out.** Ledes, RSS descriptions,
+   meta descriptions and read times are the author's sentences only; search
+   keeps a note's words and drops a key (`lib/apparatus-syntax.ts`).
+
+The writing half — the citing sheet in the writing sheet, what publishing
+checks — is added to this record as it ships (phase C, step C3).
 
 ## Alternatives that lost
 
@@ -91,3 +117,8 @@ checks — are added to this record as they ship (phase C, steps C2–C3).
   since a renamed work's slug no longer follows its title.
 - The export carries `work_aliases`; without it, every merged key would stop
   resolving.
+- The citation engine costs a cold start. Measured 2026-12-06: importing it
+  ~50 ms, the first citation formatted 0.6–1.5 s (the style and locale
+  parsed), each after ~10 ms. A page with no citation never loads it, and a
+  public page is cached and revalidated in the background, so a reader rarely
+  pays it — the first preview in an admin sheet does.

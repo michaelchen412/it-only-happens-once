@@ -55,11 +55,17 @@ export function blocksOf(reading: Element): HTMLElement[] {
   return out;
 }
 
-/** The text nodes a reader reads — not the `#` a heading's link adds. */
+/**
+ * The text nodes a reader reads — not the `#` a heading's link adds, and not a
+ * note's mark (ADR 0048): its numeral is no word of the line, and its popover
+ * is hidden, so a match there would light nothing anyone can see. The note's
+ * words are found where they are shown, in the Notes list.
+ */
 function textNodes(el: Element): Text[] {
   const out: Text[] = [];
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-    acceptNode: (n) => (n.parentElement?.closest('.lfr-anchor') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    acceptNode: (n) =>
+      n.parentElement?.closest('.lfr-anchor, .lfn, .lfn-num') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
   });
   for (let n = walk.nextNode(); n; n = walk.nextNode()) out.push(n as Text);
   return out;

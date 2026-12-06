@@ -3,6 +3,7 @@
 // term needs no regex escaping) — the same substring match the DB `ilike` uses.
 // Segments are returned as data; the .astro component renders them so the text
 // is auto-escaped (only a real <mark> is inserted — no HTML injection).
+import { stripApparatus } from './apparatus-syntax';
 
 // Below this length, a search term is ignored (a single letter matches nearly
 // everything). Shared by the server filter and the client debounce.
@@ -101,7 +102,10 @@ export function excerpts(text: string, term: string, ctx = 64, maxHits = 8): { w
 
 /** Strip Markdown to readable plain text for excerpting. */
 export function toPlain(md: string): string {
-  return md
+  // A note's words stay — a match inside one is a match, and its window should
+  // be able to show it — but not its `^[` `]`, and never a citation's key
+  // (ADR 0048).
+  return stripApparatus(md, 'words')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`[^`]*`/g, ' ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
