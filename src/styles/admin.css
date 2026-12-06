@@ -206,7 +206,12 @@ html.scroll-locked {
   overscroll-behavior: none;
 }
 .reader {
-  width: min(44rem, 100vw);
+  /* The reading width. A variable because the contents rail
+     (styles/contents.css) widens the sheet by its own width and pins the
+     reading area at exactly this one — two copies of 44rem drifted a rem
+     apart once, and the text shifted every time the rail opened. */
+  --reader-w: 44rem;
+  width: min(var(--reader-w), 100vw);
   max-width: 100vw;
   flex-direction: column;
   /* height, right-pin, the slide-in and the `display`/`overlay` timing all come

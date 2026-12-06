@@ -70,7 +70,11 @@ test.describe('the contents · on the permalink', () => {
       await mark(page).click();
       await expect(rail(page)).toBeVisible();
       await expect(mark(page)).toHaveAttribute('aria-expanded', 'true');
-      expect(await textLeft()).toBe(before);
+      // Within half a pixel: the column's margin transitions between two
+      // expressions that are equal here (`max(20rem, …)` vs `…`), and caught
+      // mid-way the interpolation reads 403.984 for 404 — no movement anyone
+      // can see, but not `toBe`.
+      expect(await textLeft()).toBeCloseTo(before, 0);
       await expect(rail(page).locator('[data-lfr-start]')).toHaveText('A Manifesto for Practical Empathy');
 
       await rail(page).locator('[data-lfr-fold]').click();
@@ -159,6 +163,56 @@ test.describe('the contents · on the permalink', () => {
 test.describe('the contents · in the reading sheet', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
   const sheet = (page: Page) => page.locator('#site-reader');
+
+  test('the rail sweeps the sheet open, and the text beside it never moves', async ({ page }) => {
+    /*
+      Michael, 2026-12-05: opening the rail here was *"not smooth at all"* and
+      *"causes a shift in the width of the right side content part"* — the
+      sheet swapped widths in one frame, and the reading area came out 16px
+      wider, the text 8px left. Sampled on every frame, in the page, through
+      the opening and the closing: the sheet's width passes through values
+      between its two sizes (it moves rather than jumps), and the text's left
+      edge and the reading area's width are the same number throughout.
+    */
+    await page.goto(`/blog#read=${LONG}`);
+    await expect(sheet(page).locator('article.post-article .reading')).toBeVisible();
+    // Settled first: the sheet's own slide-in is a transition too.
+    await page.waitForFunction(() =>
+      ['0px', 'none', '0px 0px'].includes(getComputedStyle(document.getElementById('site-reader')!).translate),
+    );
+    const trace = (sel: string) =>
+      page.evaluate(
+        (sel) =>
+          new Promise<{ widths: number[]; lefts: number[]; areas: number[] }>((done) => {
+            const d = document.getElementById('site-reader')!;
+            const text = d.querySelector('.reading')!;
+            const area = d.querySelector('.reader-scroll')!;
+            const out = { widths: [] as number[], lefts: [] as number[], areas: [] as number[] };
+            (document.querySelector(sel) as HTMLElement).click();
+            const t0 = performance.now();
+            const frame = () => {
+              out.widths.push(Math.round(d.getBoundingClientRect().width));
+              out.lefts.push(Math.round(text.getBoundingClientRect().left));
+              out.areas.push(Math.round(area.getBoundingClientRect().width));
+              if (performance.now() - t0 < 500) requestAnimationFrame(frame);
+              else done(out);
+            };
+            requestAnimationFrame(frame);
+          }),
+        sel,
+      );
+    for (const sel of ['#site-reader article > h1 + div [data-contents]', '#lfr-rail-sheet [data-lfr-fold]']) {
+      const t = await trace(sel);
+      const [a, b] = [t.widths[0], t.widths.at(-1)!];
+      expect(a, sel).not.toBe(b);
+      expect(
+        t.widths.some((w) => w > Math.min(a, b) + 20 && w < Math.max(a, b) - 20),
+        `${sel}: the sheet should pass through sizes between ${a} and ${b}, got ${t.widths.join(',')}`,
+      ).toBe(true);
+      expect(new Set(t.lefts), `${sel}: the text moved`).toEqual(new Set([t.lefts[0]]));
+      expect(new Set(t.areas), `${sel}: the reading area changed width`).toEqual(new Set([t.areas[0]]));
+    }
+  });
 
   test('a long piece opened over the feed: the rail widens the sheet and jumps inside it', async ({ page }) => {
     await page.goto(`/blog#read=${LONG}`);

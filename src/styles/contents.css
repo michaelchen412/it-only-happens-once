@@ -291,33 +291,76 @@
 
 /* ── In the reader sheet ───────────────────────────────────────────────────
    The rail widens the sheet rather than squeezing its text, the way Wide
-   widened the writing sheet, and folds away from the same corner. */
+   widened the writing sheet.
+
+   ⚠ THE READING AREA NEVER CHANGES; ONLY THE SHEET'S LEFT EDGE MOVES. The
+   first build (2026-12-05) swapped widths in one frame — 44rem shut, 62rem
+   open with 17rem of it margin — so the sheet jumped, and the reading area
+   came out 45rem: 16px wider, the text 8px further left, every time. Michael:
+   *"not smooth at all … causes a shift in the width of the right side
+   content part … both these things make it jarring."* Now:
+
+     · `.reader-scroll` is pinned at `--reader-w` (admin.css, the sheet's own
+       width) against the right edge, so nothing in it reflows or moves;
+     · the rail stands just left of it (`right: var(--reader-w)`) and is
+       always laid out, hidden by the sheet's own edge (`overflow: clip`);
+     · opening transitions the sheet's WIDTH, which sweeps its left edge out
+       and uncovers the rail — the same 0.28s the sheet slides in with.
+
+   Width rather than a transform, because the sheet is pinned to the right
+   and a transform cannot grow a box leftward; it is cheap here since neither
+   the text nor the rail changes size, only how much of the rail is shown.
+   `visibility` waits for the sweep to finish on the way shut, so the folded
+   rail leaves the tab order without vanishing mid-motion. */
 @media (min-width: 64rem) {
+  #site-reader {
+    --lfr-sheet-rail: 17rem;
+    overflow: clip;
+  }
+  #site-reader[open] {
+    transition:
+      translate 0.28s ease,
+      width 0.28s ease,
+      overlay 0.28s ease allow-discrete,
+      display 0.28s ease allow-discrete;
+  }
   #site-reader[data-rail-open] {
-    width: min(62rem, 100vw);
+    width: calc(var(--reader-w) + var(--lfr-sheet-rail));
+  }
+  #site-reader .reader-scroll {
+    /* Less the sheet's 1px left border (`.drawer-dialog`): shut, the scroller
+       is the sheet's inside, and at the full 44rem it overflowed by that
+       pixel — clipped at the scrollbar, and the text 1px off between the
+       two states. */
+    width: calc(var(--reader-w) - 1px);
+    margin-left: auto;
   }
   #site-reader .lfr-rail--sheet {
+    display: block;
     position: absolute;
     top: 0;
     bottom: 0;
-    left: 0;
-    width: 17rem;
+    right: var(--reader-w);
+    width: var(--lfr-sheet-rail);
     padding: 1.5rem 0.75rem 1.5rem 0.5rem;
     border-right: 1px solid var(--color-base-300);
+    visibility: hidden;
+    transition: visibility 0s linear 0.28s;
   }
   #site-reader[data-rail-open] .lfr-rail--sheet {
-    display: block;
+    visibility: visible;
+    transition-delay: 0s;
   }
   .lfr-rail--sheet .lfr-rail-inner {
     height: 100%;
   }
-  #site-reader[data-rail-open] .reader-scroll {
-    margin-left: 17rem;
-  }
 }
+/* The global rule (app.css) zeroes every duration but not a DELAY — the
+   rail's `visibility` hold is one, so it is named here. */
 @media (prefers-reduced-motion: reduce) {
   .lfr[data-settled] .lfr-col,
-  .lfr[data-settled] .lfr-rail--page {
+  .lfr[data-settled] .lfr-rail--page,
+  #site-reader .lfr-rail--sheet {
     transition: none;
   }
 }
