@@ -183,6 +183,13 @@ test.describe('one chapter at a time · on a desktop', () => {
     await openBook(page, 'chapters');
     await expect(viewBtn(page, 'chapter')).toHaveAttribute('aria-pressed', 'true');
     await expect(doc(page).locator('h2')).toHaveCount(0); // the opening has no heading
+    // …and no row of its own: the title row above the chapters is the way to
+    // it (Michael, 2026-12-06), so the tree's top level is the chapters alone.
+    await expect(rail(page).locator('.lf-row[style*="--depth: 0"] .lf-item')).toHaveText([
+      'First part',
+      'Second part',
+      'Third part',
+    ]);
     // The opening is named by the work on the page-turn, as the reader's is.
     await turn(page, 'next').click();
     await expect(doc(page).locator('h2')).toHaveText(['First part']);

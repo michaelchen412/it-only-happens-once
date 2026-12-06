@@ -57,7 +57,6 @@ const doc = build([
 const entries = outlineOf(doc);
 const size = doc.content.size;
 const at = (text: string) => entries.findIndex((e) => e.text === text);
-const none = () => false;
 const names = (slots: { before: number }[]) => slots.map((s) => (s.before < 0 ? 'END' : entries[s.before].text));
 
 describe('a section', () => {
@@ -73,23 +72,23 @@ describe('where a section may go', () => {
   it('in front of a heading at its level or above, or at the end — never in front of a deeper one', () => {
     // 1.2 may go in front of 1.1, in front of Two (= last in chapter One… it
     // already is), in front of 2.1, or at the end. Never in front of 1.1.a.
-    expect(names(slotsFor(entries, at('1.2'), size, none, false))).toEqual(['One', '1.1', '2.1', 'END']);
+    expect(names(slotsFor(entries, at('1.2'), size, false))).toEqual(['One', '1.1', '2.1', 'END']);
   });
 
   it('never where it already is: its own heading, inside itself, or right after itself', () => {
-    const s = names(slotsFor(entries, at('1.1'), size, none, false));
+    const s = names(slotsFor(entries, at('1.1'), size, false));
     expect(s).not.toContain('1.1');
     expect(s).not.toContain('1.1.a');
     expect(s).not.toContain('1.2'); // in front of the next one = where it is
   });
 
   it('a chapter moves among chapters only', () => {
-    expect(names(slotsFor(entries, at('Two'), size, none, false))).toEqual(['One']);
-    expect(names(slotsFor(entries, at('One'), size, none, false))).toEqual(['END']);
+    expect(names(slotsFor(entries, at('Two'), size, false))).toEqual(['One']);
+    expect(names(slotsFor(entries, at('One'), size, false))).toEqual(['END']);
   });
 
   it('in the chapter view, never in front of the chapter’s own heading', () => {
-    expect(names(slotsFor(entries, at('1.2'), size, none, true))).not.toContain('One');
+    expect(names(slotsFor(entries, at('1.2'), size, true))).not.toContain('One');
   });
 });
 
@@ -97,7 +96,7 @@ describe('Alt+↑ / Alt+↓', () => {
   const step = (name: string, up: boolean) => {
     const k = at(name);
     const [from, to] = sectionOf(entries, k, size);
-    const s = stepSlot(slotsFor(entries, k, size, none, false), from, to, up);
+    const s = stepSlot(slotsFor(entries, k, size, false), from, to, up);
     return s ? (s.before < 0 ? 'END' : entries[s.before].text) : null;
   };
 

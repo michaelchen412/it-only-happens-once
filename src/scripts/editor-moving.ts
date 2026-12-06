@@ -65,9 +65,7 @@ export function sectionOf(entries: Entry[], i: number, size: number): [number, n
 
 /**
  * Every place entry `i`'s section may be moved to (the rule is in the header),
- * in document order. `size` is the size of the document the entry lives in;
- * `skip(k)` names rows that are not headings at all (the chapter view's
- * "Opening").
+ * in document order. `size` is the size of the document the entry lives in.
  *
  * ⚠ IN THE CHAPTER VIEW, NEVER IN FRONT OF THE CHAPTER'S OWN HEADING. The
  * chapter in the editor IS its heading and what follows; a section put in
@@ -76,18 +74,12 @@ export function sectionOf(entries: Entry[], i: number, size: number): [number, n
  * slot that means "after its last section". Chapters themselves move as
  * chapters (`chapterSlots`).
  */
-export function slotsFor(
-  entries: Entry[],
-  i: number,
-  size: number,
-  skip: (k: number) => boolean,
-  chapterView: boolean,
-): Slot[] {
+export function slotsFor(entries: Entry[], i: number, size: number, chapterView: boolean): Slot[] {
   const e = entries[i];
   const [from, to] = sectionOf(entries, i, size);
   const out: Slot[] = [];
   entries.forEach((x, k) => {
-    if (x.part !== e.part || skip(k) || x.depth > e.depth) return;
+    if (x.part !== e.part || x.depth > e.depth) return;
     if (chapterView && x.depth === 0) return;
     // Its own heading, anything inside it, and the heading right after it are
     // all "where it already is".

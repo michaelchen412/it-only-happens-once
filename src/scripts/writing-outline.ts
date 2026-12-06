@@ -246,9 +246,8 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
     allBtn.textContent = parents.length && parents.every(isOpen) ? 'Collapse all' : 'Expand all';
   }
 
-  /** Top-level headings in the piece: its chapters. The opening is not one. */
-  const tops = () => entries.filter((e, k) => e.depth === 0 && !synthetic(k)).length;
-  const synthetic = (k: number) => entries[k]?.key.endsWith('|opening') ?? false;
+  /** Top-level headings in the piece: its chapters. */
+  const tops = () => entries.filter((e) => e.depth === 0).length;
 
   /*
     The outline in either view. In the chapter view it is still the WHOLE
@@ -259,15 +258,18 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
   function outlineAll(): Entry[] {
     if (view === 'whole') return outlineOf(editor.state.doc);
     const out: Entry[] = [];
+    /*
+      ⚠ THE OPENING HAS NO ROW OF ITS OWN. It had one, "Opening", directly
+      under the title row — two rows doing the same thing, one of them in a
+      word the author never wrote (Michael took the rec to drop it,
+      2026-12-06). The title row is the way to the opening: it turns to the
+      first page. Any heading inside the opening sits at the top of the tree,
+      as text before the first heading does in the whole view.
+    */
     parts.forEach((p, k) => {
       const own = outlineOf(k === active ? editor.state.doc : p.doc, cutTop, k);
-      const base = out.length;
-      if (p.opening) {
-        // The opening has no heading of its own to click, so it gets a row.
-        out.push({ depth: 0, text: 'Opening', pos: 0, parent: -1, kids: own.length > 0, key: `${k}|opening`, part: k });
-      }
       const shift = out.length;
-      for (const e of own) out.push({ ...e, parent: e.parent >= 0 ? e.parent + shift : p.opening ? base : -1 });
+      for (const e of own) out.push({ ...e, parent: e.parent >= 0 ? e.parent + shift : -1 });
     });
     return out;
   }
@@ -290,7 +292,10 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
     const [a, b] = activeRange();
     const r = entryAtScroll(editor, entries.slice(a, b), scroller);
     if (r >= 0) return a + r;
-    return view === 'chapter' && b > a ? a : -1; // above the chapter heading is still this chapter
+    // Above a chapter's heading is still that chapter. The opening has no row,
+    // so above ITS first heading is nowhere — as before the first heading in
+    // the whole view — not that heading's section.
+    return view === 'chapter' && b > a && !parts[active]?.opening ? a : -1;
   }
   /** Which outline row a document position in chapter `part` (-1: the whole piece) belongs to. */
   function entryIn(part: number, pos: number): number {
@@ -624,8 +629,8 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
     // In focus, the row you click is the section in focus — at its own level,
     // so clicking a top-level section widens to it and an H4 narrows to it.
     if (inFocus) {
-      focusLevel = synthetic(i) ? 0 : e.depth;
-      focusOn(synthetic(i) ? { pos: 0, depth: -1 } : { pos: e.pos, depth: e.depth });
+      focusLevel = e.depth;
+      focusOn({ pos: e.pos, depth: e.depth });
     }
     await moving(() => jumpTo(editor, target, scroller));
   }
@@ -835,7 +840,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
   // ── Moving a section ─────────────────────────────────────────────────────
   const docSize = () => editor.state.doc.content.size;
   /** A chapter's own row in the chapter view: it moves among chapters, as a chapter. */
-  const isChapterRow = (k: number) => view === 'chapter' && entries[k]?.depth === 0 && !synthetic(k);
+  const isChapterRow = (k: number) => view === 'chapter' && entries[k]?.depth === 0;
   /**
    * Which rows can be picked up.
    *
@@ -849,7 +854,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
    */
   function canMove(k: number): boolean {
     const e = entries[k];
-    if (!e || synthetic(k)) return false;
+    if (!e) return false;
     return view === 'whole' || e.part === active || isChapterRow(k);
   }
   /**
@@ -868,7 +873,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
     return out;
   }
   const slotsOf = (k: number) =>
-    isChapterRow(k) ? chapterSlots(k) : slotsFor(entries, k, docSize(), synthetic, view === 'chapter');
+    isChapterRow(k) ? chapterSlots(k) : slotsFor(entries, k, docSize(), view === 'chapter');
   /** Row `k`'s extent in the terms its slots use: a run of chapters, or of the document. */
   const spanOf = (k: number): [number, number] =>
     isChapterRow(k) ? [entries[k].part, entries[k].part + 1] : sectionSpan(entries, k, docSize());
@@ -928,7 +933,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
     if (from === 'text') return holdAt(at, y0);
     const el = editor.view.nodeDOM(at);
     if (!(el instanceof HTMLElement)) return;
-    const i = entries.findIndex((x, j) => x.part === e.part && x.pos === at && !synthetic(j));
+    const i = entries.findIndex((x) => x.part === e.part && x.pos === at);
     if (i < 0) return;
     current = i;
     void moving(async () => {
@@ -1091,7 +1096,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
         // A heading: its section.
         flush();
         const at = selection.$from.before(1);
-        const k = entries.findIndex((x, j) => x.part === here() && x.pos === at && !synthetic(j));
+        const k = entries.findIndex((x) => x.part === here() && x.pos === at);
         if (k < 0) return; // an empty heading is not in the outline
         e.preventDefault();
         e.stopPropagation();

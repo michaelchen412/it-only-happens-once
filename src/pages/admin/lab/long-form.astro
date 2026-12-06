@@ -1214,7 +1214,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       return out;
     }
     const slotsOf = (k: number) =>
-      isChapterRow(k) ? chapterSlots(k) : slotsFor(entries, k, docSize(), synthetic, view === 'chapter');
+      isChapterRow(k) ? chapterSlots(k) : slotsFor(entries, k, docSize(), view === 'chapter');
     /** Row `k`'s extent in the terms its slots use: a run of chapters, or of the document. */
     const spanOf = (k: number): [number, number] =>
       isChapterRow(k) ? [entries[k].part, entries[k].part + 1] : sectionSpan(entries, k, docSize());
