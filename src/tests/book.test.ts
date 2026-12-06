@@ -15,6 +15,7 @@ import {
   chapterPlace,
   hasContents,
   headingSlugger,
+  pageOfText,
   partHeadingIds,
   partPath,
   readsInChapters,
@@ -185,5 +186,16 @@ describe('a chapter per page (phase B)', () => {
     expect(resolveChapter(b, 'two')).toEqual({ k: 2 });
     expect(resolveChapter(b, 'first-the-evidence-2')).toEqual({ k: 2, hash: 'first-the-evidence-2' });
     expect(resolveChapter(b, 'a-renamed-heading')).toEqual({ k: 0 });
+  });
+
+  it('finds the page a search term is on — and the section on it', () => {
+    expect(pageOfText(b, 'an opening')).toEqual({ k: 0 });
+    expect(pageOfText(b, 'two')).toEqual({ k: 2 }); // a chapter's title is its page
+    expect(pageOfText(b, 'MORE')).toEqual({ k: 1, hash: 'first-the-evidence' }); // the first one, case aside
+    expect(pageOfText(b, 'a note')).toEqual({ k: 3 });
+    expect(pageOfText(b, 'not in it')).toBeNull();
+    // The second "First, the evidence" keeps the whole piece's id on its page.
+    const c = bookOf(BOOK.replace('More.\n\n## Notes', 'Later.\n\n## Notes'));
+    expect(pageOfText(c, 'later')).toEqual({ k: 2, hash: 'first-the-evidence-2' });
   });
 });

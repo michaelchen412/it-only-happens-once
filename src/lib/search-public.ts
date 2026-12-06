@@ -42,6 +42,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './database.types';
 import { noted } from './read-log';
 import { toPlain } from './search-highlight';
+import { bookOf, pageOfText, partPath, readsInChapters, asReaderFormat } from './book';
 
 type DB = SupabaseClient<Database>;
 
@@ -98,6 +99,22 @@ const escape = (q: string) => q.replace(/[(),]/g, ' ');
 /** A backstop, not paging. The public corpus is ~340 rows. */
 const CEILING = 100;
 
+/**
+ * Where a writing result goes. A piece read whole: its page. ⚠ A BOOK READ A
+ * CHAPTER PER PAGE (plan 47, phase B): the page that has the match, at the
+ * section it is under — the excerpt a result shows is from the text, and a
+ * book's text is chapters long, so its first page would usually not have it.
+ * A match only in the title (or one the database found across a chapter's
+ * edge) opens the first page, as before.
+ */
+export function writingHref(slug: string, body: string, format: ReturnType<typeof asReaderFormat>, q: string): string {
+  const book = format === 'chapters' ? bookOf(body) : null;
+  if (!book || !readsInChapters(format, book)) return `/blog/${slug}`;
+  const at = pageOfText(book, q);
+  if (!at) return `/blog/${slug}`;
+  return `${partPath(slug, book, at.k)}${at.hash ? `#${at.hash}` : ''}`;
+}
+
 export async function searchPublic(supabase: DB, q: string): Promise<PublicHit[]> {
   const safe = escape(q);
   const like = (cols: string[]) => cols.map((c) => `${c}.ilike.%${safe}%`).join(',');
@@ -105,7 +122,7 @@ export async function searchPublic(supabase: DB, q: string): Promise<PublicHit[]
   async function writing(): Promise<PublicHit[]> {
     const { data } = await supabase
       .from('fragments')
-      .select('slug, title, body')
+      .select('slug, title, body, reader_format')
       .eq('type', 'writing')
       .eq('status', 'published')
       .is('deleted_at', null)
@@ -117,7 +134,7 @@ export async function searchPublic(supabase: DB, q: string): Promise<PublicHit[]
       name: r.title || '(untitled)',
       body: r.body ?? '',
       meta: '',
-      href: `/blog/${r.slug}`,
+      href: writingHref(r.slug, r.body ?? '', asReaderFormat(r.reader_format), q),
     }));
   }
 

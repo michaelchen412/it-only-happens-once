@@ -34,6 +34,7 @@ import type { APIRoute } from 'astro';
 import { buildSitemap, type SitemapEntry } from '../lib/sitemap';
 import { listConstellations } from '../lib/constellations';
 import { noted } from '../lib/read-log';
+import { bookOf, partPath, readsInChapters } from '../lib/book';
 import { publicSupabase } from '../lib/supabase';
 
 export const GET: APIRoute = async ({ url }) => {
@@ -55,7 +56,7 @@ export const GET: APIRoute = async ({ url }) => {
     listConstellations(),
     supabase
       .from('fragments')
-      .select('slug, updated_at')
+      .select('slug, updated_at, reader_format')
       .in('type', ['writing', 'quote'])
       /*
         ⚠ EXPLICIT, EVEN THOUGH RLS ALREADY SAYS SO — and plan 34 · §4 was
@@ -85,6 +86,32 @@ export const GET: APIRoute = async ({ url }) => {
       .then(noted('sitemap: fragments')),
   ]);
 
+  /*
+    ⚠ A BOOK READ A CHAPTER PER PAGE IS SEVERAL DOCUMENTS (plan 47, phase B):
+    every page after the first has its own address and is its own canonical
+    (`lib/canonical.ts` keeps the path), so each is listed. The pages come
+    from the body, which the list above does not read for every piece — a
+    second read fetches it for the books alone. Its failure is the same
+    degradation as the first's: URLs missing, and the document not cached.
+  */
+  const bookSlugs = (fragments ?? []).filter((f) => f.reader_format === 'chapters').map((f) => f.slug);
+  const { data: books, error: booksError } = bookSlugs.length
+    ? await supabase
+        .from('fragments')
+        .select('slug, body, updated_at')
+        .in('slug', bookSlugs)
+        .eq('type', 'writing')
+        .eq('status', 'published')
+        .is('deleted_at', null)
+        .then(noted('sitemap: books'))
+    : { data: [], error: null };
+  const pages = (books ?? []).flatMap((b) => {
+    const book = bookOf(b.body ?? '');
+    if (!readsInChapters('chapters', book)) return [];
+    // Page 0 is the work's own address, already listed.
+    return book.parts.slice(1).map((_, i) => ({ path: partPath(b.slug, book, i + 1), lastmod: b.updated_at }));
+  });
+
   const entries: SitemapEntry[] = [
     // No `lastmod` on the four static rooms — see the type's own note. `/`,
     // `/listening` and `/about` genuinely cannot be dated from here, and one
@@ -95,6 +122,7 @@ export const GET: APIRoute = async ({ url }) => {
     { path: '/about' },
     ...(constellations ?? []).map((c) => ({ path: `/${c.slug}` })),
     ...(fragments ?? []).map((f) => ({ path: `/blog/${f.slug}`, lastmod: f.updated_at })),
+    ...pages,
   ];
 
   /*
@@ -105,7 +133,7 @@ export const GET: APIRoute = async ({ url }) => {
     an hour of telling crawlers the writing is gone. `/` learned the same lesson
     from the same incident, with a shorter window and higher stakes.
   */
-  const complete = constellations !== null && !fragmentsError;
+  const complete = constellations !== null && !fragmentsError && !booksError;
 
   return new Response(buildSitemap(url.origin, entries), {
     headers: {

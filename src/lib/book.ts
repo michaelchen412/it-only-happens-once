@@ -282,3 +282,34 @@ export function resolveChapter(book: Book, name: string): { k: number; hash?: st
   if (!row) return { k: 0 };
   return partRow(book, row.ch) === row ? { k: row.ch } : { k: row.ch, hash: row.slug };
 }
+
+/**
+ * Where a piece's text first says `needle` (case-insensitive), as an address
+ * into the book: its page, and the section on that page it is under, if any.
+ * For public search (`lib/search-public.ts`): a match in a book read a chapter
+ * per page must open on the page that has it, not on page one — the excerpt a
+ * result shows is from the text, and the text is chapters long.
+ *
+ * Read in the book's own cut and with its own heading ids (`partHeadingIds`),
+ * so the answer is the page and the id the reader's page has. A chapter's own
+ * heading is its page's title, so a match there is the page itself. Null when
+ * the text does not say it (a match in the title alone, or one the database's
+ * `ilike` found across a cut) — the work's first page is then the answer.
+ */
+export function pageOfText(book: Book, needle: string): { k: number; hash?: string } | null {
+  const n = needle.trim().toLowerCase();
+  if (!n) return null;
+  for (let k = 0; k < book.parts.length; k++) {
+    const part = book.parts[k];
+    if (!part.opening && part.title.toLowerCase().includes(n)) return { k };
+    if (!part.body.toLowerCase().includes(n)) continue;
+    const ids = partHeadingIds(book, k);
+    let at = -1;
+    for (const t of marked.lexer(part.body)) {
+      if (t.type === 'heading') at++;
+      if (t.raw.toLowerCase().includes(n)) return at >= 0 && ids[at] ? { k, hash: ids[at] } : { k };
+    }
+    return { k };
+  }
+  return null;
+}

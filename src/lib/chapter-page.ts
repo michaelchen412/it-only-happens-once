@@ -10,9 +10,19 @@
 // whether to start this sitting wants). Everything else — the date, the music,
 // the subjects — is the work's.
 
-import { bookOf, chapterPlace, partHeadingIds, partPath, readsInChapters, type Book, type OutlineRow } from './book';
+import {
+  asReaderFormat,
+  bookOf,
+  chapterPlace,
+  partHeadingIds,
+  partPath,
+  readsInChapters,
+  resolveChapter,
+  type Book,
+  type OutlineRow,
+} from './book';
 import type { WritingItem } from './blog';
-import { readingMinutes, renderMarkdown } from './markdown';
+import { readingMinutes, renderMarkdown, toPlainText } from './markdown';
 
 export interface EssayPageView {
   /** What PostArticle renders: the whole piece, or one page of it. */
@@ -129,4 +139,27 @@ export function bookData(item: WritingItem, view: EssayPageView): BookData | und
     paths: view.paths,
     reads: view.reads,
   };
+}
+
+/**
+ * A chapter page's share card (`/og/<work>.png?chapter=<name>`): the chapter
+ * is the line, and the work — its running head, "A Small Book · 3 of 12" — is
+ * under it. Null for anything that is not a page of a book read a chapter per
+ * page by its own name (read whole again, renamed, a section inside a page, or
+ * the first page, whose address is the work's): those draw the work's card, as
+ * the page's own address would land on the work (D1/D5).
+ */
+export function chapterCard(
+  row: { title: string | null; body: string | null; reader_format: string | null },
+  slug: string,
+  name: string | null,
+): { title: string; under: string } | null {
+  if (!name) return null;
+  const book = bookOf(row.body ?? '');
+  if (!readsInChapters(asReaderFormat(row.reader_format), book)) return null;
+  const at = resolveChapter(book, name);
+  if (at.hash || at.k === 0 || partPath(slug, book, at.k) !== `/blog/${slug}/${name}`) return null;
+  const work = toPlainText(row.title ?? '');
+  const place = chapterPlace(book, at.k);
+  return { title: book.parts[at.k].title, under: place ? `${work} · ${place}` : work };
 }

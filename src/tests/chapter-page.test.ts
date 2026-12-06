@@ -2,7 +2,7 @@
 // (`lib/chapter-page.ts`, plan 47 phase B). The routes and the frame all ask
 // this one function, so the tab's title, the text and the turn agree.
 import { describe, expect, it } from 'vitest';
-import { bookData, essayPage, readingHtml, totalTime } from '../lib/chapter-page';
+import { bookData, chapterCard, essayPage, readingHtml, totalTime } from '../lib/chapter-page';
 import type { WritingItem } from '../lib/blog';
 
 const BODY = [
@@ -119,5 +119,21 @@ describe('totalTime', () => {
     expect(totalTime(45)).toBe('45 min');
     expect(totalTime(60)).toBe('1 hr');
     expect(totalTime(250)).toBe('4 hr 10 min');
+  });
+});
+
+describe('chapterCard — a chapter page’s share card', () => {
+  const row = { title: 'A Book', body: BODY, reader_format: 'chapters' };
+  it('the chapter is the line; the work and its place are under it', () => {
+    expect(chapterCard(row, 'a-book', 'one')).toEqual({ title: 'One', under: 'A Book · 1 of 2' });
+    // The notes are not a numbered chapter.
+    expect(chapterCard(row, 'a-book', 'notes')).toEqual({ title: 'Notes', under: 'A Book' });
+  });
+
+  it('anything not a page by its own name draws the work’s card', () => {
+    expect(chapterCard(row, 'a-book', null)).toBeNull();
+    expect(chapterCard(row, 'a-book', 'inside')).toBeNull(); // a section inside a page
+    expect(chapterCard(row, 'a-book', 'renamed')).toBeNull();
+    expect(chapterCard({ ...row, reader_format: 'whole' }, 'a-book', 'one')).toBeNull();
   });
 });

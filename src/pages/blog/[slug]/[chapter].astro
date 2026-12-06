@@ -64,7 +64,13 @@ const title = `${view.shown.title} · ${item.title}`;
 const description = toPlainText(view.shown.bodyMarkdown).slice(0, 200);
 ---
 
-<SiteLayout title={title} active="blog" description={description} ogType="article" image={`/og/${slug}.png`}>
+<SiteLayout
+  title={title}
+  active="blog"
+  description={description}
+  ogType="article"
+  image={`/og/${slug}.png?chapter=${encodeURIComponent(chapter)}`}
+>
   {preview && <PreviewBar status={preview.status} editHref={preview.editHref} />}
   <EssayPage item={item} view={view} />
 </SiteLayout>

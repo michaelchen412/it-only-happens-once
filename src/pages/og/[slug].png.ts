@@ -32,6 +32,7 @@ import satori from 'satori';
 import sharp from 'sharp';
 import { decompress } from 'wawoff2';
 import { toPlainText } from '../../lib/markdown';
+import { chapterCard } from '../../lib/chapter-page';
 import { STAR_PATH, STAR_VIEWBOX } from '../../lib/star-mark';
 
 export const prerender = false;
@@ -131,7 +132,7 @@ export const GET: APIRoute = async (context) => {
   // boundary; the explicit `status` filter below is the belt.
   const { data: row } = await context.locals.supabase
     .from('fragments')
-    .select('type, title, body, excerpt, attribution')
+    .select('type, title, body, excerpt, attribution, reader_format')
     .eq('slug', slug)
     // ⚠ PUBLISHED ONLY, AND THIS IS THE SECURITY LINE OF THE WHOLE FEATURE.
     // `/blog/[slug]` serves a draft to the admin behind `private, no-store`;
@@ -146,11 +147,22 @@ export const GET: APIRoute = async (context) => {
   if (!row) return new Response('Not found', { status: 404 });
 
   const isQuote = row.type === 'quote';
-  const text = toPlainText(isQuote ? (row.body ?? '') : (row.title ?? ''));
+  /*
+    ⚠ A PAGE OF A BOOK READ A CHAPTER PER PAGE (plan 47, phase B) shares as
+    that chapter: `?chapter=<its name>`, from `/blog/[slug]/[chapter]`. The
+    chapter is the line, and the work — "A Small Book · 3 of 12", the page's
+    own running head — is under it, where an essay's excerpt goes: a card for
+    chapter 3 that showed the work's title and its opening's excerpt would
+    send the recipient to one page while describing another. A name that is
+    not a page of the book now (read whole again, or renamed) draws the work's
+    card — the same answer the page's own address gives (D1/D5).
+  */
+  const chapter = isQuote ? null : chapterCard(row, slug, context.url.searchParams.get('chapter'));
+  const text = chapter?.title ?? toPlainText(isQuote ? (row.body ?? '') : (row.title ?? ''));
   const { size, cut } = isQuote ? ramp(text.length) : { size: 60, cut: 140 };
   const shown = text.length > cut ? text.slice(0, cut).trimEnd() + '…' : text;
   // An essay's second line is its excerpt; a quote's is who said it.
-  const under = isQuote ? (row.attribution ?? '') : toPlainText(row.excerpt ?? '').slice(0, 110);
+  const under = chapter?.under ?? (isQuote ? (row.attribution ?? '') : toPlainText(row.excerpt ?? '').slice(0, 110));
 
   // ⚠ `context.url` rather than a constant: the asset lives under the
   // deployment's OWN origin, and a hardcoded one is right locally and wrong on
