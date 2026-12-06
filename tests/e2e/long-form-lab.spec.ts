@@ -522,6 +522,22 @@ test.describe('the long-form lab', () => {
       const name = (await h3.textContent())!.trim();
       await sheet.locator('.lf-item[data-i="1"]').click();
       await expect.poll(() => offsetInScroller(sheet, h3)).toBeLessThan(80);
+      /*
+        ⚠ WAIT FOR THE LANDING, NOT ONLY THE SCROLL. The jump puts the caret on
+        the heading when its glide ends, and TipTap's `focus()` writes that
+        selection to the page a frame later — so a click in the ~15ms between
+        the page settling and that frame is overwritten, the caret is in the
+        heading, and Alt+↑ moves the whole section (3 runs in 10, 2026-12-06).
+        Playwright clicks the moment the page stops moving; a hand does not.
+      */
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const n = window.getSelection()?.anchorNode;
+            return (n instanceof Element ? n : n?.parentElement)?.closest('h3')?.textContent?.trim();
+          }),
+        )
+        .toBe(name);
       const para = next(h3);
       const text = (await para.textContent())!;
       await para.click();
