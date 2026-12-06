@@ -76,6 +76,7 @@ import {
   type LabPiece,
 } from '../../lab/_long-form/samples';
 import { listWorks } from '../../lab/_long-form/apparatus';
+import { WORK_TYPES } from '../../lab/_long-form/work-types';
 
 if (import.meta.env.PROD) return Astro.redirect('/', 302);
 
@@ -100,6 +101,14 @@ const piece: LabPiece =
 
 // `<` escaped so a body containing `</script>` cannot end the data block early.
 const data = JSON.stringify({ key: piece.key, title: piece.title, body: piece.body, works }).replace(/</g, '\\u003c');
+
+// The citing sheet's "What it is", in two rows: what is read, and what is
+// watched or heard — so a film is not hunted for among five kinds of text.
+const WRITTEN = new Set(['book', 'chapter', 'article-journal', 'article-magazine', 'webpage']);
+const KIND_GROUPS = [
+  { label: 'Read', types: WORK_TYPES.filter((t) => WRITTEN.has(t.id)) },
+  { label: 'Watched or heard', types: WORK_TYPES.filter((t) => !WRITTEN.has(t.id)) },
+];
 
 const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
 ---
@@ -190,6 +199,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
           <input type="hidden" name="body" />
           <input type="hidden" name="book" />
           <input type="hidden" name="at" />
+          {/* The works made or corrected in this tab — the reading bench lays them over the Library. */}
+          <input type="hidden" name="works" />
         </form>
         <button type="button" class="lf-btn" data-lf-copy>Copy as Markdown</button>
         <button type="button" class="lf-btn" data-lf-close title="Close the sheet to read what this lab is for"
@@ -370,6 +381,21 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
               {/* Where a dragged section will land (step 3 · W4), indented to its own level. */}
               <div class="lf-drop" data-lf-drop hidden aria-hidden="true"></div>
               <div class="lf-hits" data-lf-hits hidden aria-live="polite"></div>
+              {
+                /* STEP 5 · SOURCES — every work the piece cites, in the order it
+                  is first cited, with how often and what it still lacks. Under
+                  the outline because it is the same kind of thing: a map of the
+                  piece, by what it draws on rather than how it is divided. A
+                  title goes to its next citation; "Facts" opens the work's facts
+                  in the citing sheet — where a missing year is fixed once, for
+                  every note that cites it. */
+              }
+              <section class="lf-sources" aria-labelledby="lf-sources-h" data-lf-sources hidden>
+                <p id="lf-sources-h" class="lf-sources-h">
+                  <span>Sources</span><span class="lf-sources-n" data-lf-sources-n></span>
+                </p>
+                <ul class="lf-sources-list" data-lf-sources-list></ul>
+              </section>
             </div>
           </nav>
           <div id="ws-panel-doc" class="mx-auto w-full max-w-2xl px-6 pt-10 pb-24" data-lf-flashhost>
@@ -403,42 +429,143 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
   </dialog>
   <LinkDialog id="lf-link-dialog" />
   {
-    /* STEP 5 · the Library picker. A citation is CHOSEN, never typed: a key
-      typed by hand is how a wrong one gets in, and the chip then shows the
-      author, so a wrong pick is visible in the line. One field finds by title
-      or author; the locator is optional and free text ("p. 41", "ch. 2"). */
+    /* STEP 5 · THE CITING SHEET (round two). A citation is CHOSEN, never typed
+      — a key typed by hand is how a wrong one gets in — and the chip then
+      shows the work's maker, so a wrong pick is visible in the line.
+
+      Michael on round one's picker (2026-12-06): *"bare-bones and shifty"* —
+      the box grew and shrank with the results, so its buttons moved under the
+      pointer; and a search that found nothing was a dead end, with no way to
+      make the work and come back to the citation. So:
+        · ONE FIXED SIZE. Head, a body that scrolls, a foot that does not move.
+          The list scrolls inside; nothing below it is ever pushed.
+        · THE WORKS THIS PIECE ALREADY CITES COME FIRST — writing a long piece
+          is citing the same few works again and again.
+        · THE LAST ROW IS ALWAYS "ADD …", with what you searched for as its
+          title. Adding opens the work's facts IN THIS SHEET (a second step,
+          not a second dialog stacked on the first), and saving comes straight
+          back to the citation with the new work picked and the caret in
+          "where in it". The alternative that lost: a separate "new work"
+          dialog — two modals deep, and the way back is yours to find.
+        · THE FOOT SAYS HOW IT WILL READ — the note, in the house style — and
+          what the work still lacks for a full citation, with the way to fix it.
+      ⚠ A WORK MADE OR CORRECTED HERE LIVES IN THIS TAB (`sessionStorage`)
+      until the piece ships — Michael's call, 2026-12-06. The Library is never
+      written; "Read it ↗" sends the tab's works along with the text. */
   }
-  <dialog id="lf-cite-dialog" class="lf-dlg modal-dialog w-full max-w-md" aria-labelledby="lf-cite-h">
-    <div class="flex flex-col gap-3 p-6 font-sans">
-      <h2 id="lf-cite-h" class="font-display text-xl" data-lf-cite-h>Cite a work</h2>
-      <input
-        class="input input-sm w-full"
-        type="search"
-        placeholder="Find by title or author"
-        aria-label="Find a work in the Library"
-        role="combobox"
-        aria-controls="lf-cite-list"
-        aria-expanded="true"
-        aria-autocomplete="list"
-        autocomplete="off"
-        data-lf-cite-q
-      />
-      <ul id="lf-cite-list" class="lf-cite-list" role="listbox" aria-label="Works in the Library" data-lf-cite-list>
-      </ul>
-      <label class="flex items-center gap-3 text-sm">
-        <span class="text-muted shrink-0">Where in it</span>
-        <input class="input input-sm grow" placeholder="p. 41 — optional" aria-label="Page or place" data-lf-cite-loc />
-      </label>
-      <div class="flex items-center justify-between">
-        <button type="button" class="btn btn-ghost btn-sm text-error normal-case" hidden data-lf-cite-remove
-          >Remove</button
-        >
-        <div class="ml-auto flex gap-2">
-          <button type="button" class="btn btn-ghost btn-sm normal-case" data-lf-cite-cancel>Cancel</button>
-          <button type="button" class="btn btn-primary btn-sm normal-case" data-lf-cite-apply>Cite</button>
+  <dialog id="lf-cite-dialog" class="lf-dlg lf-cite modal-dialog" aria-labelledby="lf-cite-h">
+    <section class="lf-cite-step" data-lf-step="pick">
+      <header class="lf-cite-head">
+        <h2 id="lf-cite-h" class="font-display text-xl" data-lf-cite-h>Cite a work</h2>
+        <input
+          class="input input-sm w-full"
+          type="search"
+          placeholder="Find by title, maker or key"
+          aria-label="Find a work"
+          role="combobox"
+          aria-controls="lf-cite-list"
+          aria-expanded="true"
+          aria-autocomplete="list"
+          autocomplete="off"
+          spellcheck="false"
+          data-lf-cite-q
+        />
+      </header>
+      <ul id="lf-cite-list" class="lf-cite-body lf-cite-list" role="listbox" aria-label="Works" data-lf-cite-list></ul>
+      <footer class="lf-cite-foot">
+        <div class="flex items-center gap-3">
+          <label class="flex grow items-center gap-3 text-sm">
+            <span class="text-muted w-12 shrink-0" data-lf-cite-loc-label>Page</span>
+            <input class="input input-sm grow" aria-label="Where in it" autocomplete="off" data-lf-cite-loc />
+          </label>
+          <button type="button" class="btn btn-ghost btn-sm normal-case" data-lf-cite-edit>Edit its facts</button>
         </div>
+        <div class="lf-cite-reads" aria-live="polite">
+          <p data-lf-cite-reads></p>
+          <p class="lf-cite-missing" data-lf-cite-missing></p>
+        </div>
+        <div class="flex items-center justify-between">
+          <button type="button" class="btn btn-ghost btn-sm text-error normal-case" hidden data-lf-cite-remove
+            >Remove</button
+          >
+          <div class="ml-auto flex gap-2">
+            <button type="button" class="btn btn-ghost btn-sm normal-case" data-lf-cite-cancel>Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm normal-case" data-lf-cite-apply>Cite</button>
+          </div>
+        </div>
+      </footer>
+    </section>
+    <section class="lf-cite-step" data-lf-step="work" hidden>
+      <header class="lf-cite-head">
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm btn-square"
+            aria-label="Back to the citation"
+            title="Back to the citation (Esc)"
+            data-lf-wf-back>←</button
+          >
+          <h2 id="lf-wf-h" class="font-display text-xl" data-lf-wf-h>Add a work</h2>
+        </div>
+      </header>
+      <div class="lf-cite-body lf-wf">
+        <div class="lf-wf-form">
+          <fieldset class="lf-wf-set">
+            <legend>What it is</legend>
+            <div class="lf-wf-kinds" data-lf-wf-kinds>
+              {
+                KIND_GROUPS.map((g) => (
+                  <div class="lf-wf-kind-group" role="group" aria-label={g.label}>
+                    <span class="lf-wf-kind-label">{g.label}</span>
+                    {g.types.map((t) => (
+                      <label class="lf-wf-kind">
+                        <input type="radio" name="lf-wf-kind" value={t.id} />
+                        <span>{t.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                ))
+              }
+            </div>
+            <p class="lf-wf-hint" data-lf-wf-untyped hidden></p>
+          </fieldset>
+          <fieldset class="lf-wf-set">
+            <legend>Who made it</legend>
+            <ol class="lf-wf-people" data-lf-wf-people></ol>
+            <button type="button" class="lf-wf-add" data-lf-wf-add-person>+ Add someone</button>
+            <p class="lf-wf-hint">
+              “Given Family”, or “Family, Given” when the surname is more than one word. <em>One name</em> keeps a band —
+              or Marcus Aurelius — whole.
+            </p>
+          </fieldset>
+          <fieldset class="lf-wf-set">
+            <legend>The facts</legend>
+            <div class="lf-wf-fields" data-lf-wf-fields></div>
+          </fieldset>
+        </div>
+        <aside class="lf-wf-preview" aria-label="How it will read">
+          <p class="lf-wf-preview-h">How it will read</p>
+          <dl>
+            <dt data-lf-wf-first-label>First note</dt>
+            <dd data-lf-wf-first></dd>
+            <dt>Every note after</dt>
+            <dd data-lf-wf-again></dd>
+            <dt>In Sources</dt>
+            <dd data-lf-wf-entry></dd>
+          </dl>
+          <p class="lf-wf-missing" aria-live="polite" data-lf-wf-missing></p>
+        </aside>
       </div>
-    </div>
+      <footer class="lf-cite-foot">
+        <div class="flex items-center justify-between gap-3">
+          <p class="text-whisper text-xs" data-lf-wf-note>Kept in this tab — the Library is not changed.</p>
+          <div class="flex shrink-0 gap-2">
+            <button type="button" class="btn btn-ghost btn-sm normal-case" data-lf-wf-cancel>Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm normal-case" data-lf-wf-save>Save</button>
+          </div>
+        </div>
+      </footer>
+    </section>
   </dialog>
   {
     /* STEP 5 · a note, written in its own small editor — the register of a
@@ -597,36 +724,368 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     outline-offset: 1px;
   }
 
-  /* The picker's list: a work by its title, with its author and kind beneath. */
-  .lf-cite-list {
-    max-height: 16rem;
-    overflow-y: auto;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    border: 1px solid var(--color-base-300);
-    border-radius: var(--radius-field);
+  /* ── The citing sheet ───────────────────────────────────────────────────
+     ⚠ ONE SIZE, WHATEVER IS IN IT: the size is the dialog's, not its
+     contents'. Round one's box was as tall as its results, so typing moved
+     the buttons (Michael, 2026-12-06). Each step is head / body / foot; only
+     the body scrolls. */
+  .lf-cite {
+    width: min(44rem, calc(100vw - 2rem));
+    max-width: none;
+    height: min(38rem, calc(100dvh - 3rem));
+    font-family: var(--font-sans);
   }
-  .lf-cite-list li {
+  .lf-cite[open] {
     display: flex;
     flex-direction: column;
-    padding: 0.4rem 0.7rem;
+  }
+  .lf-cite-step {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    height: 100%;
+    min-height: 0;
+  }
+  .lf-cite-step[hidden] {
+    display: none;
+  }
+  .lf-cite-head h2 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lf-cite-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1.25rem 1.5rem 0.75rem;
+  }
+  .lf-cite-body {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .lf-cite-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.75rem 1.5rem 1.25rem;
+    border-top: 1px solid var(--color-base-300);
+  }
+
+  /* The list: a work by its title, its makers and kind beneath; what it is
+     to this piece on the right. */
+  .lf-cite-list {
+    margin: 0;
+    padding: 0 0.75rem 0.5rem;
+    list-style: none;
+  }
+  .lf-w-group {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 0.6rem 0.75rem 0.3rem;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-whisper);
+    background: var(--color-base-100);
+  }
+  .lf-cite-list [role='option'] {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.45rem 0.75rem;
+    border-radius: var(--radius-field);
     cursor: pointer;
   }
-  .lf-cite-list li[aria-selected='true'] {
+  .lf-cite-list [role='option'][aria-selected='true'] {
     background: color-mix(in oklab, var(--color-primary) 12%, transparent);
   }
-  .lf-cite-list .lf-w-title {
+  .lf-w-main {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+  }
+  .lf-w-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-family: var(--font-serif);
     font-style: italic;
   }
-  .lf-cite-list .lf-w-by {
+  .lf-w-by {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 0.75rem;
     color: var(--text-faint);
   }
-  .lf-cite-list .lf-w-none {
+  .lf-w-tags {
+    display: flex;
+    flex-shrink: 0;
+    gap: 0.35rem;
+    font-size: 0.7rem;
     color: var(--text-faint);
-    cursor: default;
+  }
+  .lf-w-tag--missing {
+    color: var(--color-warning);
+  }
+  .lf-w-none {
+    padding: 0.75rem;
+    color: var(--text-faint);
+  }
+  .lf-cite-list [role='option'].lf-w-add .lf-w-title {
+    font-family: var(--font-sans);
+    font-style: normal;
+    color: var(--color-primary);
+  }
+  /* How it will read: two lines held open whether or not there is anything
+     to say, so the buttons under it never move either. */
+  .lf-cite-reads {
+    min-height: 3.6rem;
+    font-size: 0.85rem;
+    line-height: 1.4;
+  }
+  .lf-cite-reads p:first-child {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-family: var(--font-serif);
+  }
+  .lf-cite-reads-l {
+    margin-right: 0.4rem;
+    font-family: var(--font-sans);
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-whisper);
+  }
+  .lf-cite-missing {
+    margin-top: 0.2rem;
+    font-size: 0.75rem;
+    color: var(--color-warning);
+  }
+
+  /* The work's facts: the form beside how it will read, the form scrolling and
+     the preview held still — so the effect of a fact is seen as it is typed. */
+  .lf-wf {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 15rem;
+    overflow: hidden;
+  }
+  .lf-wf-form {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 1.5rem 1.5rem;
+    scrollbar-width: thin;
+  }
+  @media (max-width: 40rem) {
+    .lf-wf {
+      grid-template-columns: minmax(0, 1fr);
+      overflow-y: auto;
+    }
+    .lf-wf-form {
+      overflow: visible;
+    }
+  }
+  .lf-wf-set {
+    margin-top: 1rem;
+  }
+  .lf-wf-set legend {
+    margin-bottom: 0.5rem;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-whisper);
+  }
+  .lf-wf-kinds {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+  .lf-wf-kind-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .lf-wf-kind-label {
+    width: 100%;
+    font-size: 0.72rem;
+    color: var(--text-faint);
+  }
+  .lf-wf-kind input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .lf-wf-kind span {
+    display: inline-block;
+    padding: 0.2rem 0.65rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: 999px;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+  .lf-wf-kind input:checked + span {
+    border-color: var(--color-primary);
+    background: color-mix(in oklab, var(--color-primary) 14%, transparent);
+  }
+  .lf-wf-kind input:focus-visible + span {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  .lf-wf-hint {
+    margin-top: 0.4rem;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    color: var(--text-faint);
+  }
+  .lf-wf-people {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .lf-wf-person {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .lf-wf-person select {
+    width: 8.5rem;
+  }
+  .lf-wf-one {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+  }
+  .lf-wf-add {
+    margin-top: 0.4rem;
+    font-size: 0.8rem;
+    color: var(--color-primary);
+  }
+  .lf-wf-fields {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.4rem 0.75rem;
+    align-items: center;
+  }
+  .lf-wf-fields label {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
+  .lf-wf-fields .lf-wf-bad {
+    grid-column: 2;
+    margin-top: -0.2rem;
+    font-size: 0.72rem;
+    color: var(--color-error);
+  }
+  .lf-wf-preview {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.25rem 1.5rem 1.5rem 1.25rem;
+    border-left: 1px solid var(--color-base-300);
+    font-size: 0.82rem;
+    line-height: 1.45;
+  }
+  .lf-wf-preview-h,
+  .lf-wf-preview dt {
+    margin-top: 0.9rem;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-whisper);
+  }
+  .lf-wf-preview dd {
+    margin: 0.2rem 0 0;
+    font-family: var(--font-serif);
+  }
+  .lf-wf-missing {
+    margin-top: 1rem;
+    font-size: 0.75rem;
+    color: var(--color-warning);
+  }
+  .lf-wf-missing[data-whole] {
+    color: var(--text-faint);
+  }
+
+  /* ── Sources, in the rail ──────────────────────────────────────────────── */
+  .lf-rail[data-mode='find'] .lf-sources {
+    display: none;
+  }
+  .lf-sources {
+    margin-top: 1.25rem;
+    padding: 0.75rem 0.25rem 0 0.5rem;
+    border-top: 1px solid var(--color-base-300);
+  }
+  .lf-sources-h {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-whisper);
+  }
+  .lf-sources-list {
+    margin: 0.4rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .lf-src {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+  .lf-src-go {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    padding: 0.3rem 0;
+    text-align: left;
+  }
+  .lf-src-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-serif);
+    font-style: italic;
+    font-size: 0.85rem;
+  }
+  .lf-src-go:hover .lf-src-title {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+    text-underline-offset: 3px;
+  }
+  .lf-src-by {
+    font-size: 0.7rem;
+    color: var(--text-faint);
+  }
+  .lf-src--missing .lf-src-title {
+    font-family: var(--font-mono);
+    font-style: normal;
+    color: var(--color-warning);
+  }
+  .lf-src-facts {
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    color: var(--text-faint);
+  }
+  .lf-src-facts:hover {
+    color: var(--color-base-content);
+  }
+  .lf-src-facts[data-lacking] {
+    color: var(--color-warning);
   }
   .lf-note-field {
     min-height: 5.5rem;
@@ -639,8 +1098,26 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
 <script>
   import type { Editor } from '@tiptap/core';
   import { closeToEditor, mountMiniEditor, mountRichEditor, type RichEditorHandle } from '../../../scripts/rich-editor';
-  import { apparatusNodes } from '../../lab/_long-form/editor-apparatus';
-  import type { LibraryWork } from '../../lab/_long-form/apparatus';
+  import { apparatusNodes, citationsIn, redrawChips } from '../../lab/_long-form/editor-apparatus';
+  // ⚠ `work-types`, never `apparatus`: that one is the server's, and would
+  // bring the citation engine into this page.
+  import {
+    WORK_TYPES,
+    chipName,
+    creatorsLine,
+    creatorsOf,
+    dateText,
+    missingFacts,
+    nameText,
+    parseDate,
+    parseName,
+    typeOf,
+    withTabWorks,
+    workType,
+    type CslItem,
+    type CslRole,
+    type LibraryWork,
+  } from '../../lab/_long-form/work-types';
   import { closeWithExit, openDialog } from '../../../scripts/dialog-close';
   import { confirmDialog } from '../../../scripts/confirm-dialog';
   import { onPage } from '../../../scripts/page';
@@ -761,12 +1238,47 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     let focusLevel = 0;
     const chapterMoves: { was: Part[]; part: Part; depth: number }[] = [];
 
-    // Step 5: the Library by citation key, and the two openers — assigned by
-    // `apparatusWiring` once the editor exists; the nodes call them through
-    // these names, so they are `let` rather than hoisted functions.
-    const worksByKey = new Map(data.works.map((w) => [w.key, w]));
+    /*
+      Step 5: the Library by citation key — the stored works with this tab's
+      laid over them. A work made or corrected in the citing sheet lives in
+      the TAB (`sessionStorage`) until the piece ships (Michael, 2026-12-06):
+      it survives a reload and a change of piece, and "Read it ↗" sends it
+      along; nothing is written to the Library.
+      ⚠ ONE MAP, REFILLED IN PLACE: both editors' chips hold it.
+    */
+    const TAB_WORKS = 'lf-tab-works:v1';
+    const tabWorks = new Map<string, LibraryWork>();
+    try {
+      for (const w of withTabWorks([], sessionStorage.getItem(TAB_WORKS))) tabWorks.set(w.key, w);
+    } catch {
+      // No storage (a private window's quota): the tab's works last until the page goes.
+    }
+    function keepTabWorks() {
+      try {
+        sessionStorage.setItem(TAB_WORKS, JSON.stringify([...tabWorks.values()]));
+      } catch {
+        // As above — kept in memory only.
+      }
+    }
+    const worksByKey = new Map<string, LibraryWork>();
+    let works: LibraryWork[] = [];
+    function mergeWorks() {
+      works = withTabWorks(data.works, [...tabWorks.values()]).sort((a, b) =>
+        (a.item.title ?? a.key).localeCompare(b.item.title ?? b.key, undefined, { sensitivity: 'base' }),
+      );
+      worksByKey.clear();
+      for (const w of works) worksByKey.set(w.key, w);
+    }
+    mergeWorks();
+    const andList = (xs: string[]) =>
+      xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : (xs[0] ?? '');
+    // The openers, and the rail's Sources — assigned by `apparatusWiring` once
+    // the editor exists; the nodes call them through these names, so they are
+    // `let` rather than hoisted functions.
     let openCite: (ed: Editor, pos: number | null) => void = () => {};
     let openNote: (pos: number | null) => void = () => {};
+    let openFacts: (key: string) => void = () => {};
+    let drawSources: () => void = () => {};
 
     const handle = mountRichEditor({
       editorEl: $<HTMLElement>('#ws-editor'),
@@ -804,11 +1316,18 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     function apparatusWiring() {
       const citeDlg = document.getElementById('lf-cite-dialog') as HTMLDialogElement;
       const noteDlg = document.getElementById('lf-note-dialog') as HTMLDialogElement;
-      const q = citeDlg.querySelector<HTMLInputElement>('[data-lf-cite-q]')!;
-      const list = citeDlg.querySelector<HTMLUListElement>('[data-lf-cite-list]')!;
-      const loc = citeDlg.querySelector<HTMLInputElement>('[data-lf-cite-loc]')!;
-      const citeApply = citeDlg.querySelector<HTMLButtonElement>('[data-lf-cite-apply]')!;
-      const citeRemove = citeDlg.querySelector<HTMLButtonElement>('[data-lf-cite-remove]')!;
+      const at = <T extends Element>(sel: string) => citeDlg.querySelector<T>(sel)!;
+      const pickStep = at<HTMLElement>('[data-lf-step="pick"]');
+      const workStep = at<HTMLElement>('[data-lf-step="work"]');
+      const q = at<HTMLInputElement>('[data-lf-cite-q]');
+      const list = at<HTMLUListElement>('[data-lf-cite-list]');
+      const loc = at<HTMLInputElement>('[data-lf-cite-loc]');
+      const locLabel = at<HTMLElement>('[data-lf-cite-loc-label]');
+      const citeApply = at<HTMLButtonElement>('[data-lf-cite-apply]');
+      const citeRemove = at<HTMLButtonElement>('[data-lf-cite-remove]');
+      const citeEdit = at<HTMLButtonElement>('[data-lf-cite-edit]');
+      const reads = at<HTMLElement>('[data-lf-cite-reads]');
+      const readsMissing = at<HTMLElement>('[data-lf-cite-missing]');
       const noteApply = noteDlg.querySelector<HTMLButtonElement>('[data-lf-note-apply]')!;
       const noteRemove = noteDlg.querySelector<HTMLButtonElement>('[data-lf-note-remove]')!;
 
@@ -818,54 +1337,201 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       // the picker's search, reopened by a space on the Cite button.
       const leaveTo = (dlg: HTMLDialogElement, ed: Editor) => closeToEditor(dlg, ed);
 
-      /** Which editor the picker answers to, and the chip it is changing (null: a new one at the caret). */
+      /**
+       * Which editor the sheet answers to, and the chip it is changing (pos
+       * null: a new one at the caret). Null when the sheet was opened only to
+       * correct a work's facts (from Sources) — there is no citation to go back to.
+       */
       let citeFor: { ed: Editor; pos: number | null } | null = null;
+      /** The note being written, while its dialog is open (null: a new one). */
+      let notePos: number | null = null;
+      /** The row picked: a work's key, or ADD — the last row. */
+      const ADD = '\u0000add';
       let picked = '';
-      let shown: LibraryWork[] = [];
+      let rows: string[] = [];
+
+      // ── What the piece cites ──
+      /** Every citation in the piece, in reading order — the chapter view's other chapters too. */
+      function allCitations(): { key: string; pos: number; part: number }[] {
+        if (view !== 'chapter') return citationsIn(editor.state.doc).map((c) => ({ ...c, part: -1 }));
+        return parts.flatMap((p, k) =>
+          citationsIn(k === active ? editor.state.doc : p.doc).map((c) => ({ ...c, part: k })),
+        );
+      }
+      /** Is `key` cited before the place this citation goes? Then it reads as a short note. */
+      function citedBefore(key: string): boolean {
+        const there =
+          citeFor?.ed === editor
+            ? (citeFor.pos ?? editor.state.selection.from)
+            : (notePos ?? editor.state.selection.from);
+        const part = view === 'chapter' ? active : -1;
+        return allCitations().some((c) => c.key === key && (c.part < part || (c.part === part && c.pos < there)));
+      }
+
+      // ── How it reads: the house style, applied on the server (`/lab/cite-preview`) ──
+      async function readsAs(item: CslItem, where: string): Promise<{ first: string; again: string; entry: string }> {
+        const r = await fetch('/lab/cite-preview', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ item, where }),
+        });
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json();
+      }
+      /** Run `job` after a pause in typing; a later call cancels it, and a stale answer is dropped. */
+      function debounced<T>(ms: number, job: () => Promise<T>, done: (v: T | null) => void) {
+        let timer = 0;
+        let seq = 0;
+        return () => {
+          clearTimeout(timer);
+          const mine = ++seq;
+          timer = window.setTimeout(async () => {
+            let v: T | null = null;
+            try {
+              v = await job();
+            } catch {
+              v = null;
+            }
+            if (mine === seq) done(v);
+          }, ms);
+        };
+      }
+      const missingLine = (w: LibraryWork) => {
+        const m = missingFacts(w);
+        return m.length ? `A full citation still needs ${andList(m)}.` : '';
+      };
+
+      // ── Step one: pick a work ──
+      const hay = (w: LibraryWork) =>
+        [w.item.title, creatorsLine(w.item), w.item['container-title'], w.key].join(' ').toLowerCase();
 
       function drawWorks() {
-        const t = q.value.trim().toLowerCase();
-        shown = data.works.filter((w) => !t || `${w.title} ${w.author ?? ''}`.toLowerCase().includes(t));
-        if (!shown.some((w) => w.key === picked)) picked = shown[0]?.key ?? '';
-        list.replaceChildren(
-          ...shown.map((w, i) => {
-            const li = document.createElement('li');
-            li.id = `lf-w-${i}`;
-            li.role = 'option';
-            li.dataset.key = w.key;
-            li.setAttribute('aria-selected', String(w.key === picked));
-            const title = document.createElement('span');
-            title.className = 'lf-w-title';
-            title.textContent = w.title;
-            const by = document.createElement('span');
-            by.className = 'lf-w-by';
-            by.textContent = [w.author ?? 'No author', w.kind].filter(Boolean).join(' · ');
-            li.append(title, by);
-            return li;
-          }),
-        );
-        if (!shown.length) {
+        const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        const hits = works.filter((w) => words.every((x) => hay(w).includes(x)));
+        const counts = new Map<string, number>();
+        for (const c of allCitations()) counts.set(c.key, (counts.get(c.key) ?? 0) + 1);
+        // In this piece: in the order the piece first cites them.
+        const inPiece = [...counts.keys()].flatMap((k) => hits.filter((w) => w.key === k));
+        const rest = hits.filter((w) => !counts.has(w.key));
+        rows = [...inPiece, ...rest].map((w) => w.key).concat(ADD);
+        if (!rows.includes(picked)) picked = rows[0];
+
+        let i = 0;
+        const row = (w: LibraryWork) => {
           const li = document.createElement('li');
-          li.className = 'lf-w-none';
-          li.textContent = 'No work in the Library matches.';
-          list.append(li);
+          li.id = `lf-w-${i++}`;
+          li.role = 'option';
+          li.dataset.key = w.key;
+          const main = document.createElement('span');
+          main.className = 'lf-w-main';
+          const title = document.createElement('span');
+          title.className = 'lf-w-title';
+          title.textContent = w.item.title || w.key;
+          const by = document.createElement('span');
+          by.className = 'lf-w-by';
+          by.textContent = [creatorsLine(w.item) || 'No one named', w.typed ? typeOf(w.item).label : 'kind not known']
+            .filter(Boolean)
+            .join(' · ');
+          main.append(title, by);
+          const tags = document.createElement('span');
+          tags.className = 'lf-w-tags';
+          const tag = (text: string, cls = '', tip = '') => {
+            const t = document.createElement('span');
+            t.className = `lf-w-tag ${cls}`;
+            t.textContent = text;
+            if (tip) t.title = tip;
+            tags.append(t);
+          };
+          const n = counts.get(w.key);
+          if (n) tag(n === 1 ? 'cited once' : `cited ${n}×`);
+          if (w.origin === 'tab') tag('this tab', '', 'Made or corrected in this tab — not in the Library');
+          const lacks = missingFacts(w);
+          if (lacks.length) tag(`${lacks.length} missing`, 'lf-w-tag--missing', `Missing: ${lacks.join(', ')}`);
+          li.append(main, tags);
+          return li;
+        };
+        const group = (label: string) => {
+          const li = document.createElement('li');
+          li.role = 'presentation';
+          li.className = 'lf-w-group';
+          li.textContent = label;
+          return li;
+        };
+        const items: HTMLElement[] = [];
+        if (inPiece.length) items.push(group('In this piece'), ...inPiece.map(row));
+        if (rest.length) items.push(...(inPiece.length ? [group('Library')] : []), ...rest.map(row));
+        if (!hits.length && words.length) {
+          const none = document.createElement('li');
+          none.role = 'presentation';
+          none.className = 'lf-w-none';
+          none.textContent = `Nothing in the Library matches “${q.value.trim()}”.`;
+          items.push(none);
         }
-        const at = shown.findIndex((w) => w.key === picked);
-        if (at >= 0) q.setAttribute('aria-activedescendant', `lf-w-${at}`);
-        else q.removeAttribute('aria-activedescendant');
-        citeApply.disabled = !picked;
+        // THE LAST ROW, ALWAYS: what you searched for, as a new work.
+        const add = document.createElement('li');
+        add.id = `lf-w-${i}`;
+        add.role = 'option';
+        add.className = 'lf-w-add';
+        add.dataset.key = ADD;
+        const t = q.value.trim();
+        add.innerHTML = '<span class="lf-w-main"><span class="lf-w-title"></span><span class="lf-w-by"></span></span>';
+        add.querySelector('.lf-w-title')!.textContent = t ? `+ Add “${t}” to the Library` : '+ Add a new work';
+        add.querySelector('.lf-w-by')!.textContent = 'Its facts next — kept in this tab';
+        items.push(add);
+        list.replaceChildren(...items);
+        pick(picked);
       }
+
       function pick(key: string) {
         picked = key;
-        list.querySelectorAll('li[data-key]').forEach((li) => {
-          const on = (li as HTMLElement).dataset.key === key;
+        list.querySelectorAll<HTMLElement>('[role="option"]').forEach((li) => {
+          const on = li.dataset.key === key;
           li.setAttribute('aria-selected', String(on));
           if (on) {
             li.scrollIntoView({ block: 'nearest' });
             q.setAttribute('aria-activedescendant', li.id);
           }
         });
-        citeApply.disabled = !picked;
+        const w = worksByKey.get(key);
+        const where = typeOf(w?.item ?? { id: '', type: 'book' }).where;
+        locLabel.textContent = where.label;
+        loc.placeholder = `${where.placeholder} — optional`;
+        loc.disabled = !w;
+        citeApply.disabled = !w;
+        citeEdit.disabled = !w;
+        drawReads();
+      }
+
+      const drawReadsSoon = debounced(
+        120,
+        async () => {
+          const w = worksByKey.get(picked);
+          return w ? { w, p: await readsAs(w.item, loc.value) } : null;
+        },
+        (v) => {
+          if (!v || v.w.key !== picked) return;
+          const again = citedBefore(v.w.key);
+          reads.innerHTML = `<span class="lf-cite-reads-l">${again ? 'Reads, cited before' : 'Reads'}</span>`;
+          // The style's HTML (`<i>` for titles), made by citeproc from the
+          // work's facts with its text escaped.
+          reads.insertAdjacentHTML('beforeend', again ? v.p.again : v.p.first);
+        },
+      );
+      function drawReads() {
+        const w = worksByKey.get(picked);
+        readsMissing.textContent = w ? missingLine(w) : '';
+        if (!w) {
+          reads.textContent =
+            picked === ADD ? 'A new work: what it is, who made it and when come next, then back here to cite it.' : '';
+          return;
+        }
+        drawReadsSoon();
+      }
+
+      function showStep(step: 'pick' | 'work') {
+        pickStep.hidden = step !== 'pick';
+        workStep.hidden = step !== 'work';
+        citeDlg.setAttribute('aria-labelledby', step === 'pick' ? 'lf-cite-h' : 'lf-wf-h');
       }
 
       openCite = (ed, pos) => {
@@ -877,34 +1543,39 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         loc.value = attrs?.locator ?? '';
         citeRemove.hidden = !attrs;
         citeApply.textContent = attrs ? 'Update' : 'Cite';
-        citeDlg.querySelector('[data-lf-cite-h]')!.textContent = attrs ? 'Change the citation' : 'Cite a work';
+        at('[data-lf-cite-h]').textContent = attrs ? 'Change the citation' : 'Cite a work';
+        showStep('pick');
         drawWorks();
         openDialog(citeDlg);
         q.focus();
-        pick(picked);
       };
       function applyCite() {
-        if (!citeFor || !picked) return;
+        if (!citeFor || !worksByKey.has(picked)) return;
         const { ed, pos } = citeFor;
         const attrs = { key: picked, locator: loc.value.trim() };
         if (pos == null) ed.chain().insertContent({ type: 'citation', attrs }).run();
         else ed.chain().setNodeSelection(pos).updateAttributes('citation', attrs).run();
         leaveTo(citeDlg, ed);
       }
+      /** Enter on a row: a work moves on to "where in it"; the last row makes a new one. */
+      function choose() {
+        if (picked === ADD) openWork(null, q.value.trim(), 'pick');
+        else if (worksByKey.has(picked)) loc.focus();
+      }
       q.addEventListener('input', drawWorks);
       q.addEventListener('keydown', (e) => {
-        const at = shown.findIndex((w) => w.key === picked);
+        const k = rows.indexOf(picked);
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
-          const next = shown[Math.min(shown.length - 1, Math.max(0, at + (e.key === 'ArrowDown' ? 1 : -1)))];
-          if (next) pick(next.key);
+          pick(rows[Math.min(rows.length - 1, Math.max(0, k + (e.key === 'ArrowDown' ? 1 : -1)))]);
         } else if (e.key === 'Enter') {
-          e.preventDefault();
           // Enter in the finder moves on to "where in it", the one question
           // left; Enter there cites. Two keys for the common case.
-          if (picked) loc.focus();
+          e.preventDefault();
+          choose();
         }
       });
+      loc.addEventListener('input', drawReads);
       loc.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -912,15 +1583,19 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         }
       });
       list.addEventListener('click', (e) => {
-        const li = (e.target as HTMLElement).closest<HTMLElement>('li[data-key]');
+        const li = (e.target as HTMLElement).closest<HTMLElement>('[role="option"]');
         if (!li) return;
         pick(li.dataset.key!);
-        loc.focus();
+        choose();
       });
       list.addEventListener('dblclick', (e) => {
-        if ((e.target as HTMLElement).closest('li[data-key]')) applyCite();
+        if ((e.target as HTMLElement).closest('[role="option"]') && worksByKey.has(picked)) applyCite();
       });
       citeApply.addEventListener('click', applyCite);
+      citeEdit.addEventListener('click', () => {
+        const w = worksByKey.get(picked);
+        if (w) openWork(w, '', 'pick');
+      });
       citeRemove.addEventListener('click', () => {
         if (!citeFor || citeFor.pos == null) return;
         const { ed, pos } = citeFor;
@@ -928,9 +1603,453 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         leaveTo(citeDlg, ed);
       });
 
+      // ── Step two: a work's facts ──
+      const wfH = at<HTMLElement>('[data-lf-wf-h]');
+      const wfBack = at<HTMLButtonElement>('[data-lf-wf-back]');
+      const wfKinds = at<HTMLElement>('[data-lf-wf-kinds]');
+      const wfUntyped = at<HTMLElement>('[data-lf-wf-untyped]');
+      const wfPeople = at<HTMLOListElement>('[data-lf-wf-people]');
+      const wfFields = at<HTMLElement>('[data-lf-wf-fields]');
+      const wfFirstLabel = at<HTMLElement>('[data-lf-wf-first-label]');
+      const wfFirst = at<HTMLElement>('[data-lf-wf-first]');
+      const wfAgain = at<HTMLElement>('[data-lf-wf-again]');
+      const wfEntry = at<HTMLElement>('[data-lf-wf-entry]');
+      const wfMissing = at<HTMLElement>('[data-lf-wf-missing]');
+      const wfNote = at<HTMLElement>('[data-lf-wf-note]');
+      const wfSave = at<HTMLButtonElement>('[data-lf-wf-save]');
+
+      interface Draft {
+        /** The work being corrected, or null for a new one (its key is made from its title on save). */
+        key: string | null;
+        typeId: string;
+        typed: boolean;
+        people: { role: CslRole; text: string; one: boolean }[];
+        /** Every fact typed, by CSL field — kept across a change of kind, so changing back loses nothing. */
+        facts: Record<string, string>;
+      }
+      let draft: Draft = { key: null, typeId: 'book', typed: false, people: [], facts: {} };
+      /** Where the facts step goes back to: the citation, or (opened from Sources) the text. */
+      let workFrom: 'pick' | 'text' = 'pick';
+
+      function openWork(w: LibraryWork | null, title: string, from: 'pick' | 'text') {
+        workFrom = from;
+        const t = w ? typeOf(w.item) : workType('book');
+        const facts: Record<string, string> = {};
+        if (w) {
+          for (const f of WORK_TYPES.flatMap((x) => x.fields)) {
+            const v = w.item[f.key];
+            if (v) facts[f.key] = f.date ? dateText(v as CslItem['issued']) : String(v);
+          }
+        } else facts.title = title;
+        const people = w ? creatorsOf(w.item).map((c) => ({ role: c.role, ...nameText(c.name) })) : [];
+        draft = {
+          key: w?.key ?? null,
+          typeId: t.id,
+          // A new work's kind is CHOSEN, never assumed: it decides the shape
+          // of the citation, and a film filed as a book cites as a book.
+          typed: w?.typed ?? false,
+          people: people.length ? people : [{ role: t.roles[0].role, text: '', one: false }],
+          facts,
+        };
+        // The main title — "This Is Strategy", not its subtitle too — so the heading stays one line.
+        wfH.textContent = w ? `The facts of “${(w.item.title || w.key).split(/:\s/)[0]}”` : 'Add a work';
+        wfSave.textContent = from === 'pick' && !w ? 'Add and cite' : 'Save';
+        wfBack.hidden = from !== 'pick';
+        wfNote.textContent = w
+          ? `Cited as [@${w.key}]. Kept in this tab — the Library is not changed.`
+          : 'Kept in this tab — the Library is not changed.';
+        wfKinds
+          .querySelectorAll<HTMLInputElement>('input')
+          .forEach((r) => (r.checked = draft.typed && r.value === t.id));
+        drawKind();
+        showStep('work');
+        if (citeDlg.open) firstQuestion()?.focus();
+      }
+      /**
+       * Where the caret goes in the facts: the first thing that needs an answer
+       * — the kind when it is not known, then the first missing fact the
+       * citation needs, then the title. Opened from "2 missing", it lands on
+       * the first of the two.
+       */
+      function firstQuestion(): HTMLElement | null {
+        if (!draft.typed) return wfKinds.querySelector<HTMLInputElement>('input');
+        const t = workType(draft.typeId);
+        for (const need of t.needs) {
+          if (need === 'creator') {
+            const empty = [...wfPeople.querySelectorAll<HTMLInputElement>('[data-wf="name"]')].find(
+              (n) => !n.value.trim(),
+            );
+            if (empty && !draft.people.some((p) => p.text.trim())) return empty;
+          } else if (!draft.facts[need]?.trim()) return wfFields.querySelector(`[data-field="${need}"]`);
+        }
+        return wfFields.querySelector<HTMLInputElement>('input');
+      }
+
+      function drawKind() {
+        const t = workType(draft.typeId);
+        wfUntyped.hidden = draft.typed;
+        wfUntyped.textContent = draft.key
+          ? 'The Library does not say what kind of work this is. Until you choose, it is cited as a book.'
+          : 'Choose what it is first — a film, a song and a book are cited differently.';
+        // A maker whose role this kind has no place for takes its first role.
+        for (const p of draft.people) if (!t.roles.some((r) => r.role === p.role)) p.role = t.roles[0].role;
+        drawPeople();
+        drawFields();
+        drawWorkReads();
+      }
+
+      function drawPeople() {
+        const t = workType(draft.typeId);
+        wfPeople.replaceChildren(
+          ...draft.people.map((p, i) => {
+            const li = document.createElement('li');
+            li.className = 'lf-wf-person';
+            li.dataset.i = String(i);
+            const role = document.createElement('select');
+            role.className = 'select select-sm';
+            role.setAttribute('aria-label', 'Role');
+            role.dataset.wf = 'role';
+            for (const r of t.roles) role.add(new Option(r.label, r.role, false, r.role === p.role));
+            const name = document.createElement('input');
+            name.className = 'input input-sm grow';
+            name.setAttribute('aria-label', 'Name');
+            name.placeholder = p.one ? 'The Bad Plus' : 'Given Family';
+            name.value = p.text;
+            name.dataset.wf = 'name';
+            const one = document.createElement('label');
+            one.className = 'lf-wf-one';
+            one.title = 'One name, never split or inverted — a band, a mononym';
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.className = 'checkbox checkbox-xs';
+            box.checked = p.one;
+            box.dataset.wf = 'one';
+            one.append(box, 'One name');
+            const x = document.createElement('button');
+            x.type = 'button';
+            x.className = 'btn btn-ghost btn-xs btn-square';
+            x.setAttribute('aria-label', 'Remove this person');
+            x.textContent = '×';
+            x.dataset.wf = 'remove';
+            li.append(role, name, one, x);
+            return li;
+          }),
+        );
+      }
+
+      function drawFields() {
+        const t = workType(draft.typeId);
+        wfFields.replaceChildren();
+        for (const f of t.fields) {
+          const id = `lf-wf-${String(f.key)}`;
+          const label = document.createElement('label');
+          label.htmlFor = id;
+          label.textContent = f.label;
+          const input = document.createElement('input');
+          input.id = id;
+          input.className = 'input input-sm w-full';
+          input.dataset.field = String(f.key);
+          input.value = draft.facts[f.key] ?? '';
+          if (f.placeholder) input.placeholder = f.placeholder;
+          if (f.date) input.inputMode = 'numeric';
+          wfFields.append(label, input);
+          if (f.date) {
+            const bad = document.createElement('p');
+            bad.className = 'lf-wf-bad';
+            bad.id = `${id}-bad`;
+            bad.hidden = true;
+            bad.textContent = 'A year — or year-month-day, “2016-03-04”.';
+            input.setAttribute('aria-describedby', bad.id);
+            wfFields.append(bad);
+          }
+        }
+      }
+
+      /** The draft as a work — what the preview reads and what Save keeps. */
+      function draftWork(key = draft.key ?? 'preview'): LibraryWork {
+        const t = workType(draft.typeId);
+        const item: CslItem = { id: key, type: t.csl };
+        if (t.genre) item.genre = t.genre;
+        if (t.medium) item.medium = t.medium;
+        const facts = item as unknown as Record<string, unknown>;
+        for (const f of t.fields) {
+          const v = (draft.facts[f.key] ?? '').trim();
+          if (!v) continue;
+          if (f.date) {
+            const d = parseDate(v);
+            if (d) item.issued = d;
+          } else facts[f.key] = v;
+        }
+        for (const p of draft.people) {
+          const n = parseName(p.text, p.one);
+          if (n) (item[p.role] ??= []).push(n);
+        }
+        return { key, item, typed: draft.typed, origin: 'tab' };
+      }
+
+      const drawWorkReadsSoon = debounced(
+        200,
+        () => {
+          const t = workType(draft.typeId);
+          const where = workFrom === 'pick' && loc.value.trim() ? loc.value.trim() : t.where.placeholder;
+          wfFirstLabel.textContent = `First note, at ${where}`;
+          return readsAs(draftWork().item, where);
+        },
+        (p) => {
+          if (!p) {
+            wfFirst.textContent = 'The preview could not be made.';
+            wfAgain.textContent = wfEntry.textContent = '';
+            return;
+          }
+          // The style's HTML, from citeproc, its text escaped.
+          wfFirst.innerHTML = p.first;
+          wfAgain.innerHTML = p.again;
+          wfEntry.innerHTML = p.entry;
+        },
+      );
+      function drawWorkReads() {
+        const m = missingFacts(draftWork());
+        if (!draft.facts.title?.trim()) m.unshift('a title');
+        wfMissing.toggleAttribute('data-whole', !m.length);
+        wfMissing.textContent = m.length
+          ? `A full citation still needs ${andList([...new Set(m)])}.`
+          : 'Everything a full citation needs.';
+        drawWorkReadsSoon();
+      }
+
+      wfKinds.addEventListener('change', (e) => {
+        const r = e.target as HTMLInputElement;
+        // THE MAIN MAKER FOLLOWS THE KIND: a book's author is a film's
+        // director, a song's artist, a podcast's host. (Found in the first
+        // run: a new work starts as a book, so a name typed after choosing
+        // Film was filed as its writer — and cited without "directed by".)
+        const was = workType(draft.typeId).roles[0].role;
+        const now = workType(r.value).roles[0].role;
+        for (const p of draft.people) if (p.role === was) p.role = now;
+        draft.typeId = r.value;
+        draft.typed = true;
+        drawKind();
+      });
+      wfPeople.addEventListener('input', (e) => {
+        const el = e.target as HTMLInputElement | HTMLSelectElement;
+        const p = draft.people[Number(el.closest<HTMLElement>('[data-i]')?.dataset.i)];
+        if (!p) return;
+        if (el.dataset.wf === 'role') p.role = el.value as CslRole;
+        else if (el.dataset.wf === 'name') p.text = el.value;
+        else if (el.dataset.wf === 'one') {
+          p.one = (el as HTMLInputElement).checked;
+          el.closest('li')!.querySelector<HTMLInputElement>('[data-wf="name"]')!.placeholder = p.one
+            ? 'The Bad Plus'
+            : 'Given Family';
+        }
+        drawWorkReads();
+      });
+      wfPeople.addEventListener('click', (e) => {
+        const x = (e.target as HTMLElement).closest<HTMLElement>('[data-wf="remove"]');
+        if (!x) return;
+        const i = Number(x.closest<HTMLElement>('[data-i]')!.dataset.i);
+        draft.people.splice(i, 1);
+        if (!draft.people.length)
+          draft.people.push({ role: workType(draft.typeId).roles[0].role, text: '', one: false });
+        drawPeople();
+        drawWorkReads();
+        wfPeople.querySelectorAll<HTMLInputElement>('[data-wf="name"]')[Math.max(0, i - 1)]?.focus();
+      });
+      at('[data-lf-wf-add-person]').addEventListener('click', () => {
+        const t = workType(draft.typeId);
+        // The next role along: a book's second person is more often its translator than a second author.
+        const used = new Set(draft.people.map((p) => p.role));
+        draft.people.push({
+          role: t.roles.find((r) => !used.has(r.role))?.role ?? t.roles[0].role,
+          text: '',
+          one: false,
+        });
+        drawPeople();
+        wfPeople
+          .querySelectorAll<HTMLInputElement>('[data-wf="name"]')
+          .item(draft.people.length - 1)
+          ?.focus();
+      });
+      wfFields.addEventListener('input', (e) => {
+        const el = e.target as HTMLInputElement;
+        if (!el.dataset.field) return;
+        draft.facts[el.dataset.field] = el.value;
+        if (el.getAttribute('aria-invalid')) checkDate(el);
+        drawWorkReads();
+      });
+      wfFields.addEventListener('focusout', (e) => checkDate(e.target as HTMLInputElement));
+      /** A date field that is not a date says so — on leaving it, not on every key. */
+      function checkDate(el: HTMLInputElement): boolean {
+        const bad = wfFields.querySelector<HTMLElement>(`#${el.id}-bad`);
+        if (!bad) return true;
+        const ok = !el.value.trim() || !!parseDate(el.value);
+        bad.hidden = ok;
+        if (ok) el.removeAttribute('aria-invalid');
+        else el.setAttribute('aria-invalid', 'true');
+        return ok;
+      }
+      // Enter in a box saves, as in any form; Enter on a kind or a checkbox does not.
+      workStep.addEventListener('keydown', (e) => {
+        const el = e.target as HTMLElement;
+        if (e.key !== 'Enter' || e.isComposing || !(el instanceof HTMLInputElement)) return;
+        if (el.type === 'radio' || el.type === 'checkbox') return;
+        e.preventDefault();
+        saveWork();
+      });
+
+      /** A citation key from a title: "Arrival" → `arrival`, made unique. */
+      function newKey(title: string): string {
+        const base =
+          title
+            .normalize('NFKD')
+            .replace(/[̀-ͯ]/g, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 48)
+            .replace(/-+$/, '') || 'work';
+        let key = base;
+        for (let n = 2; worksByKey.has(key); n++) key = `${base}-${n}`;
+        return key;
+      }
+
+      function saveWork() {
+        const title = wfFields.querySelector<HTMLInputElement>('[data-field="title"]');
+        const dates = [...wfFields.querySelectorAll<HTMLInputElement>('input')].filter((el) => !checkDate(el));
+        if (dates.length) return dates[0].focus();
+        if (!draft.facts.title?.trim()) {
+          title?.setAttribute('aria-invalid', 'true');
+          return title?.focus();
+        }
+        const w = draftWork(draft.key ?? newKey(draft.facts.title));
+        tabWorks.set(w.key, w);
+        keepTabWorks();
+        mergeWorks();
+        redrawAllChips();
+        schedule(); // Sources
+        if (workFrom === 'text') return leaveTo(citeDlg, editor);
+        showStep('pick');
+        q.value = '';
+        picked = w.key;
+        drawWorks();
+        loc.focus();
+      }
+      wfSave.addEventListener('click', saveWork);
+
+      /** Back from the facts, keeping nothing typed there. */
+      function leaveWork() {
+        if (workFrom === 'text') return leaveTo(citeDlg, editor);
+        showStep('pick');
+        drawWorks();
+        (picked === ADD ? q : loc).focus();
+      }
+      wfBack.addEventListener('click', leaveWork);
+      at('[data-lf-wf-cancel]').addEventListener('click', leaveWork);
+
+      // Cancel, Escape and the backdrop. In the facts, Escape is a step back,
+      // and the backdrop does nothing: a stray click must not throw away a
+      // work half typed.
+      const leaveCite = () => leaveTo(citeDlg, citeFor?.ed ?? editor);
+      at('[data-lf-cite-cancel]').addEventListener('click', leaveCite);
+      citeDlg.addEventListener('click', (e) => e.target === citeDlg && !pickStep.hidden && leaveCite());
+      citeDlg.addEventListener('cancel', (e) => {
+        e.preventDefault();
+        if (!workStep.hidden) leaveWork();
+        else leaveCite();
+      });
+
+      /** Open a work's facts from Sources: no citation to go back to. */
+      openFacts = (key) => {
+        const w = worksByKey.get(key);
+        if (!w) return;
+        citeFor = null;
+        openWork(w, '', 'text');
+        openDialog(citeDlg);
+        firstQuestion()?.focus();
+      };
+
+      // ── Sources, in the rail ──
+      const srcBox = $<HTMLElement>('[data-lf-sources]');
+      const srcList = $<HTMLUListElement>('[data-lf-sources-list]');
+      const srcN = $<HTMLElement>('[data-lf-sources-n]');
+      let srcDrawn = '';
+      drawSources = () => {
+        const counts = new Map<string, number>();
+        for (const c of allCitations()) counts.set(c.key, (counts.get(c.key) ?? 0) + 1);
+        const rows = [...counts].map(([key, n]) => ({ key, n, w: worksByKey.get(key) }));
+        // Redrawn only when what it says has changed — this runs on every keystroke's refresh.
+        const sig = JSON.stringify(rows.map((r) => [r.key, r.n, r.w ? missingFacts(r.w) : 0, r.w?.item.title]));
+        if (sig === srcDrawn) return;
+        srcDrawn = sig;
+        srcBox.hidden = !rows.length;
+        srcN.textContent = rows.length ? String(rows.length) : '';
+        srcList.replaceChildren(
+          ...rows.map(({ key, n, w }) => {
+            const li = document.createElement('li');
+            li.className = `lf-src${w ? '' : ' lf-src--missing'}`;
+            const go = document.createElement('button');
+            go.type = 'button';
+            go.className = 'lf-src-go';
+            go.dataset.srcGo = key;
+            go.title = 'Go to its next citation';
+            const title = document.createElement('span');
+            title.className = 'lf-src-title';
+            title.textContent = w ? w.item.title || key : `@${key}?`;
+            const by = document.createElement('span');
+            by.className = 'lf-src-by';
+            by.textContent = [
+              w ? chipName(w.item) : 'No work has this key',
+              n === 1 ? 'cited once' : `cited ${n} times`,
+            ].join(' · ');
+            go.append(title, by);
+            li.append(go);
+            if (w) {
+              const lacks = missingFacts(w);
+              const facts = document.createElement('button');
+              facts.type = 'button';
+              facts.className = 'lf-src-facts';
+              facts.dataset.srcFacts = key;
+              facts.toggleAttribute('data-lacking', lacks.length > 0);
+              facts.textContent = lacks.length ? `${lacks.length} missing` : 'Facts';
+              facts.title = lacks.length ? `Missing: ${lacks.join(', ')} — fill them in` : 'Its facts';
+              li.append(facts);
+            }
+            return li;
+          }),
+        );
+      };
+      srcList.addEventListener('click', (e) => {
+        const t = e.target as HTMLElement;
+        const facts = t.closest<HTMLElement>('[data-src-facts]');
+        if (facts) return openFacts(facts.dataset.srcFacts!);
+        const go = t.closest<HTMLElement>('[data-src-go]');
+        if (go) goToCitation(go.dataset.srcGo!);
+      });
+      /** The next citation of `key` after the caret, wrapping — into another chapter if that is where it is. */
+      function goToCitation(key: string) {
+        const of = () => allCitations().filter((c) => c.key === key);
+        const part = view === 'chapter' ? active : -1;
+        const from = editor.state.selection.from;
+        let next = of().find((c) => c.part > part || (c.part === part && c.pos > from)) ?? of()[0];
+        if (!next) return;
+        if (next.part !== part && !turnTo(next.part)) {
+          // The book was cut again on the way: find it in the new arrangement.
+          next = of().find((c) => c.part === active) ?? next;
+        }
+        if (view === 'chapter' && next.part !== active) return;
+        if (inFocus && !inRange(next.pos)) focusOn(focusAt(ownOutline(), next.pos, focusLevel));
+        editor.chain().setNodeSelection(next.pos).run();
+        editor.view.focus();
+        (editor.view.nodeDOM(next.pos) as HTMLElement | null)?.scrollIntoView({ block: 'center' });
+      }
+
       // ── The note's own editor, mounted once, on first use ──
       let noteHandle: RichEditorHandle | null = null;
-      let notePos: number | null = null;
+      /** Both editors' chips, from the works as they now stand. */
+      function redrawAllChips() {
+        redrawChips(editor.view, worksByKey);
+        if (noteHandle) redrawChips(noteHandle.editor.view, worksByKey);
+      }
       const noteField = noteDlg.querySelector<HTMLElement>('[data-lf-note-editor]')!;
       const noteEditor = () => {
         if (noteHandle) return noteHandle.editor;
@@ -1020,18 +2139,14 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
 
       // Cancel, a click on the backdrop and Escape: each leaves with the exit
       // animation, and changes nothing (the LinkDialog's three exits).
-      for (const [dlg, cancel] of [
-        [citeDlg, '[data-lf-cite-cancel]'],
-        [noteDlg, '[data-lf-note-cancel]'],
-      ] as const) {
-        const leave = () => leaveTo(dlg, dlg === citeDlg && citeFor ? citeFor.ed : editor);
-        dlg.querySelector(cancel)!.addEventListener('click', leave);
-        dlg.addEventListener('click', (e) => e.target === dlg && leave());
-        dlg.addEventListener('cancel', (e) => {
-          e.preventDefault();
-          leave();
-        });
-      }
+      // (The citing sheet's are with it, above: its Escape is a step back.)
+      const leaveNote = () => leaveTo(noteDlg, editor);
+      noteDlg.querySelector('[data-lf-note-cancel]')!.addEventListener('click', leaveNote);
+      noteDlg.addEventListener('click', (e) => e.target === noteDlg && leaveNote());
+      noteDlg.addEventListener('cancel', (e) => {
+        e.preventDefault();
+        leaveNote();
+      });
 
       // A chip pressed opens it — the image's alt-text pattern: the position is
       // read from the chip before any dialog moves focus.
@@ -1101,6 +2216,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         : 'no headings';
       if (!jumping) current = whereReading();
       if (finding()) runFind(false);
+      drawSources();
       applyFocus();
       paint();
     }
@@ -2195,6 +3311,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         '#ws-panel-doc input[name="title"]',
       ).value;
       (f.elements.namedItem('body') as HTMLInputElement).value = wholeMarkdown();
+      (f.elements.namedItem('works') as HTMLInputElement).value = JSON.stringify([...tabWorks.values()]);
       // How readers get it: the view you are writing it in (see `viewKey`).
       (f.elements.namedItem('book') as HTMLInputElement).value = view === 'chapter' ? 'chapters' : 'whole';
       /*

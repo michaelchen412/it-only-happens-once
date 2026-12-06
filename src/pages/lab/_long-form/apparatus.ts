@@ -8,41 +8,31 @@
 //
 // HOW IT REACHES THE PAGE WITHOUT A NEW RENDERER. The body is rewritten before
 // `PostArticle` sees it: each note or citation becomes a mark the shipped
-// sanitizer already lets through (`<sup><a href="#lfn-3">3</a></sup>`, or an
-// author–date `(<a href="#lfc-2">Godin n.d., p. 41</a>)`), and the notes and
-// sources are appended as the piece's LAST top-level section — so the shipped
-// contents file them as end matter (`lib/end-matter.ts`) with no change at
-// all. The bench's script then makes the marks open (popover, margin, or a
-// jump to the end), from the HTML returned here.
+// sanitizer already lets through (`<sup><a href="#lfn-3">3</a></sup>`), and the
+// notes and sources are appended as the piece's LAST top-level section — so
+// the shipped contents file them as end matter (`lib/end-matter.ts`) with no
+// change at all. The bench's script then makes the marks open (popover,
+// margin, or a jump to the end), from the HTML returned here.
+//
+// HOW A CITATION READS IS THE HOUSE STYLE'S (`csl.ts`, Chicago notes-
+// bibliography), not this file's — round one wrote its own, and it could not
+// cite a film. Author–date went with it: Michael chose notes-bibliography.
 //
 // ⚠ READ-ONLY. `listWorks` is one `select`, on the session client, like every
 // other read in this lab.
 import type { createSupabaseServerClient } from '../../../lib/supabase';
 import { renderMarkdown } from '../../../lib/markdown';
+import { bibliography, formatCitations, type Cluster } from './csl';
+import { fromLibrary, parseLocator, type LibraryWork } from './work-types';
+
+export { withTabWorks, type LibraryWork } from './work-types';
 
 type DB = ReturnType<typeof createSupabaseServerClient>;
-
-export interface LibraryWork {
-  /** The citation key: the work's slug. */
-  key: string;
-  title: string;
-  author: string | null;
-  year: number | null;
-  kind: string | null;
-}
-
-export type CiteStyle = 'numbered' | 'author-date';
 
 export async function listWorks(supabase: DB): Promise<LibraryWork[]> {
   const { data, error } = await supabase.from('works').select('slug, title, year, kind, authors(name)').order('title');
   if (error || !data) return [];
-  return data.map((w) => ({
-    key: w.slug,
-    title: w.title,
-    year: w.year,
-    kind: w.kind,
-    author: (w.authors as { name: string } | null)?.name ?? null,
-  }));
+  return data.map((w) => fromLibrary({ ...w, author: (w.authors as { name: string } | null)?.name ?? null }));
 }
 
 // ── Finding them ─────────────────────────────────────────────────────────────
@@ -122,48 +112,14 @@ export function findApparatus(src: string): Found[] {
 
 // ── Saying them ──────────────────────────────────────────────────────────────
 
-const mdEscape = (s: string) => s.replace(/([\\`*_[\]])/g, '\\$1');
-const htmlEscape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-/** A group ("The Band CAMINO") or a single name is never turned around. */
-const single = (name: string) => /^the\s/i.test(name) || !/\s/.test(name.trim());
-const surname = (name: string) => (single(name) ? name : name.trim().split(/\s+/).at(-1)!);
-const inverted = (name: string) => {
-  if (single(name)) return name;
-  const words = name.trim().split(/\s+/);
-  return `${words.at(-1)}, ${words.slice(0, -1).join(' ')}`;
-};
-
-/**
- * A note's reference: "Seth Godin, *This Is Strategy*, p. 41." (Chicago's note
- * form, without the imprint the Library does not hold.) The SECOND time a work
- * is cited it is the short form — "Godin, *This Is Strategy*, 41." — surname
- * and the title before its colon, as a book's notes do: the full reference is
- * one note up, and repeating it is what makes a page of notes a wall.
- */
-function noteRef(w: LibraryWork, locator: string, again = false): string {
-  const loc = locator ? `, ${mdEscape(locator)}` : '';
-  if (again) {
-    const short = w.title.split(/:\s/)[0];
-    return `${w.author ? `${mdEscape(surname(w.author))}, ` : ''}*${mdEscape(short)}*${loc}.`;
-  }
-  return `${w.author ? `${mdEscape(w.author)}, ` : ''}*${mdEscape(w.title)}*${w.year ? ` (${w.year})` : ''}${loc}.`;
-}
-/**
- * ⚠ AUTHOR–DATE NEEDS A DATE, AND NO WORK IN THE LIBRARY HAS ONE (0 of 50,
- * 2026-12-06). So this says "n.d." — honestly, on the page — rather than
- * inventing a style that hides the gap. Choosing author–date means filling in
- * years first.
- */
-function shortRef(w: LibraryWork, locator: string): string {
-  return `${w.author ? surname(w.author) : w.title} ${w.year ?? 'n.d.'}${locator ? `, ${locator}` : ''}`;
-}
-function bibEntry(w: LibraryWork): string {
-  // "Orr, David W." already ends its sentence; a second stop would be "W..".
-  const name = w.author ? inverted(w.author).replace(/\.$/, '') : '';
-  return `${name ? `${mdEscape(name)}. ` : ''}*${mdEscape(w.title)}*.${w.year ? ` ${w.year}.` : ''}`;
-}
 const missingRef = (key: string) => `No work in the Library is keyed \`${key}\`.`;
+
+/**
+ * The style's HTML, made safe to sit in Markdown: its text's `*`, `_`, `[`…
+ * escaped, its tags left alone. A title or a URL with an underscore in it
+ * would otherwise turn half a reference italic.
+ */
+const asMarkdown = (html: string) => html.replace(/(<[^>]*>)|([\\`*_[\]])/g, (_, tag, ch) => tag ?? `\\${ch}`);
 
 /** One paragraph's Markdown as inline HTML (the `<p>` dropped), by the shipped renderer. */
 const inline = (md: string) =>
@@ -176,10 +132,6 @@ export interface Apparatus {
   body: string;
   /** Note n's content, as HTML — what a popover or a margin note shows. */
   notes: string[];
-  /** Author–date citation i's full reference, as HTML. */
-  cites: string[];
-  /** Author–date citation i's entry in the Sources list (1-based), or 0 for a key no work has. */
-  citeSources: number[];
   /** How many distinct works are cited (the Sources list). */
   sources: number;
   /** Keys cited that no work has. */
@@ -187,102 +139,105 @@ export interface Apparatus {
 }
 
 /**
- * The body with its notes and citations resolved, for `style`.
+ * The body with its notes and citations resolved.
  *
- * Numbered: a citation IS a note — it takes the next number, and its note is
- * the reference — so notes and citations share one sequence, as in a book.
- * Author–date: a citation stays in the line, "(Godin n.d., p. 41)", and notes
- * are numbered alone. Either way a citation INSIDE a note is written out in
- * the note's own words, never as a second mark.
+ * A citation IS a note — it takes the next number, and its note is the
+ * reference — so notes and citations share one sequence, as in a book. A
+ * citation INSIDE a note is written into the note's own sentence, never as a
+ * second mark; the style still counts it, so the next note citing that work
+ * gives it short.
  *
  * `top` is the piece's chapter level, so the end matter is a top-level
- * section: "Notes", with "Sources" under it — or "Sources" alone.
+ * section: "Notes", with "Sources" under it.
  */
-export function apparatus(md: string, works: LibraryWork[], style: CiteStyle, top: number): Apparatus {
+export function apparatus(md: string, works: LibraryWork[], top: number): Apparatus {
   const byKey = new Map(works.map((w) => [w.key, w]));
   const found = findApparatus(md);
-  if (!found.length) return { body: md, notes: [], cites: [], citeSources: [], sources: 0, missing: [] };
+  if (!found.length) return { body: md, notes: [], sources: 0, missing: [] };
 
-  const cited: LibraryWork[] = [];
   const missing = new Set<string>();
-  const cite = (key: string) => {
-    const w = byKey.get(key);
-    if (!w) missing.add(key);
-    else if (!cited.includes(w)) cited.push(w);
-    return w;
-  };
-  /** Works already given in full in a note — the next note gives them short. */
-  const inFull = new Set<LibraryWork>();
-  const ref = (w: LibraryWork, locator: string) => {
-    const again = inFull.has(w);
-    inFull.add(w);
-    return noteRef(w, locator, again);
-  };
-  /** A citation written into text — a note's, or the line's in author–date. */
-  const inText = (key: string, locator: string) => {
-    const w = cite(key);
-    if (!w) return `@${key}?`;
-    return style === 'numbered' ? ref(w, locator).replace(/\.$/, '') : `(${shortRef(w, locator)})`;
-  };
-  const resolveInside = (text: string) => {
-    let s = text;
-    for (const f of findApparatus(text).reverse()) {
-      s = s.slice(0, f.start) + (f.kind === 'cite' ? inText(f.key, f.locator) : '') + s.slice(f.end);
+  const cited: string[] = [];
+  const known = (key: string) => {
+    if (!byKey.has(key)) {
+      missing.add(key);
+      return false;
     }
-    return s;
+    if (!cited.includes(key)) cited.push(key);
+    return true;
   };
 
-  const noteMd: string[] = [];
-  const cites: string[] = [];
-  const citeWorks: (LibraryWork | undefined)[] = [];
+  /*
+    Two passes. The first lays out the notes and collects every citation, in
+    reading order, with the note it sits in — the style needs all of them at
+    once to know which mention of a work is the first. The second fills in
+    what the style said.
+  */
+  type Part = { cite: number } | { text: string };
+  const clusters: Cluster[] = [];
+  const noteParts: Part[][] = [];
   let body = '';
   let at = 0;
   for (const f of found) {
     body += md.slice(at, f.start);
     at = f.end;
-    if (f.kind === 'note' || style === 'numbered') {
-      const n = noteMd.length + 1;
-      let mark = `<sup><a href="#lfn-${n}">${n}</a></sup>`;
-      if (f.kind === 'note') noteMd.push(resolveInside(f.text));
-      else {
-        const w = cite(f.key);
-        noteMd.push(w ? ref(w, f.locator) : missingRef(f.key));
-        /*
-          A CITATION WRITTEN IN THE LINE'S PLACE, "where it came from [@x].",
-          becomes a note mark — and a mark hangs on the word, after the
-          punctuation ("from.²"), never after a space ("from ²."). Pandoc does
-          the same for a citation in a note style. An aside `^[…]` is placed by
-          its writer, so it is left where it was put.
-        */
-        body = body.trimEnd();
-        const punct = /^[.,;:!?]+/.exec(md.slice(at))?.[0] ?? '';
-        mark = punct + mark;
-        at += punct.length;
+    const n = noteParts.length + 1;
+    let mark = `<sup><a href="#lfn-${n}">${n}</a></sup>`;
+    if (f.kind === 'note') {
+      const parts: Part[] = [];
+      let from = 0;
+      for (const c of findApparatus(f.text)) {
+        parts.push({ text: f.text.slice(from, c.start) });
+        from = c.end;
+        if (c.kind !== 'cite') continue; // a note inside a note is not a thing
+        if (known(c.key)) {
+          clusters.push({ id: c.key, locator: parseLocator(c.locator), note: n });
+          parts.push({ cite: clusters.length - 1 });
+        } else parts.push({ text: `@${c.key}?` });
       }
-      body += mark;
+      parts.push({ text: f.text.slice(from) });
+      noteParts.push(parts);
     } else {
-      const w = cite(f.key);
-      const i = cites.length + 1;
-      citeWorks.push(w);
-      cites.push(inline(w ? noteRef(w, f.locator) : missingRef(f.key)));
-      body += `(<a href="#lfc-${i}">${htmlEscape(w ? shortRef(w, f.locator) : `@${f.key}?`)}</a>)`;
+      if (known(f.key)) {
+        clusters.push({ id: f.key, locator: parseLocator(f.locator), note: n });
+        noteParts.push([{ cite: clusters.length - 1 }]);
+      } else noteParts.push([{ text: missingRef(f.key) }]);
+      /*
+        A CITATION WRITTEN IN THE LINE'S PLACE, "where it came from [@x].",
+        becomes a note mark — and a mark hangs on the word, after the
+        punctuation ("from.²"), never after a space ("from ²."). Pandoc does
+        the same for a citation in a note style. An aside `^[…]` is placed by
+        its writer, so it is left where it was put.
+      */
+      body = body.trimEnd();
+      const punct = /^[.,;:!?]+/.exec(md.slice(at))?.[0] ?? '';
+      mark = punct + mark;
+      at += punct.length;
     }
+    body += mark;
   }
   body += md.slice(at);
 
+  const items = cited.map((k) => byKey.get(k)!.item);
+  const formatted = formatCitations(items, clusters).map(asMarkdown);
+  const noteMd = noteParts.map((parts) => {
+    // A citation alone is the whole note, with the style's own full stop; one
+    // inside a sentence gives its stop back to the sentence it is in.
+    if (parts.length === 1 && 'cite' in parts[0]) return formatted[parts[0].cite];
+    return parts
+      .map((p) => ('cite' in p ? formatted[p.cite].replace(/\.$/, '') : p.text))
+      .join('')
+      .trim();
+  });
+
   const h = '#'.repeat(top);
   const end: string[] = [];
-  const entries = [...cited].sort((a, b) => surname(a.author ?? a.title).localeCompare(surname(b.author ?? b.title)));
   if (noteMd.length) end.push(`${h} Notes`, noteMd.map((t, k) => `${k + 1}. ${t}`).join('\n'));
-  if (cited.length) {
-    end.push(`${noteMd.length ? `${h}#` : h} Sources`, entries.map((w) => `- ${bibEntry(w)}`).join('\n'));
-  }
+  const entries = bibliography(items, cited).map(asMarkdown);
+  if (entries.length) end.push(`${h}# Sources`, entries.map((e) => `- ${e}`).join('\n'));
   return {
     body: `${body.trimEnd()}\n\n${end.join('\n\n')}\n`,
     notes: noteMd.map(inline),
-    cites,
-    citeSources: citeWorks.map((w) => (w ? entries.indexOf(w) + 1 : 0)),
-    sources: cited.length,
+    sources: entries.length,
     missing: [...missing],
   };
 }

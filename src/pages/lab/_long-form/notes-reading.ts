@@ -1,8 +1,8 @@
 // Notes and citations on the READING bench — the browser's half (plan 47 ·
 // step 5). The server's half (`apparatus.ts`) left marks the shipped sanitizer
-// allows — `<sup><a href="#lfn-3">3</a></sup>`, `(<a href="#lfc-2">Godin
-// n.d.</a>)` — and an end matter section; this makes them open, one of three
-// ways, so the three can be compared on the same text:
+// allows — `<sup><a href="#lfn-3">3</a></sup>` — and an end matter section;
+// this makes them open, one of three ways, so the three can be compared on
+// the same text:
 //
 //   POPOVER · the mark opens the note where it is, in the site's `Reveal`
 //             register (the words — here the numeral — are the control; the
@@ -34,14 +34,9 @@ export interface NotesData {
   foot: 'open' | 'folded';
   /** Note n's HTML at [n - 1]. */
   notes: string[];
-  /** Author–date citation i's full reference, HTML, at [i - 1]. */
-  cites: string[];
-  /** Author–date citation i's entry in Sources (1-based, 0 = none), at [i - 1]. */
-  citeSources: number[];
 }
 
 const NOTE = /^#lfn-(\d+)$/;
-const CITE = /^#lfc-(\d+)$/;
 
 /** A `Reveal` host (Reveal.astro's markup, paired by `initReveal`) around `trigger`'s words. */
 function reveal(cls: string, label: string, words: string, html: string, attrs: Record<string, string>) {
@@ -94,58 +89,27 @@ export function enhanceNotes(root: ParentNode, data: NotesData) {
   sources?.querySelectorAll(':scope > li').forEach((li, k) => (li.id = `lfs-${k + 1}`));
   if (data.foot === 'folded') fold(root);
 
-  root.querySelectorAll<HTMLAnchorElement>('.reading a[href^="#lfn-"], .reading a[href^="#lfc-"]').forEach((a) => {
-    const href = a.getAttribute('href') ?? '';
-    const n = NOTE.exec(href);
-    const c = CITE.exec(href);
-    if (!n && !c) return;
-    const k = Number((n ?? c)![1]);
+  root.querySelectorAll<HTMLAnchorElement>('.reading a[href^="#lfn-"]').forEach((a) => {
+    const n = NOTE.exec(a.getAttribute('href') ?? '');
+    if (!n) return;
+    const k = Number(n[1]);
     // The mark is IN the text, never in the end list's own back-links.
     if (a.closest('li[id^="lfn-"], li[id^="lfs-"]')) return;
 
-    const target = n ? `lfn-${k}` : `lfs-${data.citeSources[k - 1] ?? 0}`;
-    const reachable = !!root.querySelector(`#${target}`);
-    if (data.style === 'end' && reachable) {
-      a.id = n ? `lfn-ref-${k}` : `lfc-ref-${k}`;
-      a.href = `#${target}`;
+    if (data.style === 'end' && root.querySelector(`#lfn-${k}`)) {
+      a.id = `lfn-ref-${k}`;
       a.classList.add('lfn-jump');
       return;
     }
-    const html = n ? notes_(data, k) : (data.cites[k - 1] ?? '');
-    if (n) {
-      const sup = a.parentElement?.tagName === 'SUP' ? a.parentElement : a;
-      const host = reveal('lfn', `Note ${k}`, String(k), `<span class="lfn-pop-n">${k}</span> ${html}`, {
-        'data-lfn': String(k),
-        id: `lfn-ref-${k}`,
-      });
-      sup.replaceWith(host);
-    } else {
-      const host = reveal('lfc', `Source: ${a.textContent}`, a.textContent ?? '', html, { 'data-lfc': String(k) });
-      a.replaceWith(host);
-      embrace(host);
-    }
+    const sup = a.parentElement?.tagName === 'SUP' ? a.parentElement : a;
+    const host = reveal('lfn', `Note ${k}`, String(k), `<span class="lfn-pop-n">${k}</span> ${notes_(data, k)}`, {
+      'data-lfn': String(k),
+      id: `lfn-ref-${k}`,
+    });
+    sup.replaceWith(host);
   });
 }
 const notes_ = (data: NotesData, n: number) => data.notes[n - 1] ?? '';
-
-/**
- * An author–date citation's brackets belong to it. The server writes them
- * outside the link — `(<a>Orr n.d., p. 41</a>)` — and once the link is an
- * inline-block button the line may break between "(" and the button, leaving
- * a bracket hanging at a line's end (measured: "came from (" / "Orr n.d.,
- * p. 41)."). So the brackets move into the host, outside the button (only the
- * words are the control), and the host does not wrap.
- */
-function embrace(host: HTMLElement) {
-  const before = host.previousSibling;
-  const after = host.nextSibling;
-  if (before?.nodeType !== Node.TEXT_NODE || !before.textContent?.endsWith('(')) return;
-  if (after?.nodeType !== Node.TEXT_NODE || !after.textContent?.startsWith(')')) return;
-  before.textContent = before.textContent.slice(0, -1);
-  after.textContent = after.textContent.slice(1);
-  host.prepend('(');
-  host.querySelector('.rv__pop')!.before(')');
-}
 
 /**
  * FOLDED: the end matter's heading stays, with a button that says what is

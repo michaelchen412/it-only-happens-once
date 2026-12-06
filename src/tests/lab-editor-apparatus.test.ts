@@ -3,27 +3,28 @@
 // reads must come back out of the editor exactly as it went in.
 import { describe, expect, it } from 'vitest';
 import StarterKit from '@tiptap/starter-kit';
-import type { JSONContent } from '@tiptap/core';
+import { getSchema, type JSONContent } from '@tiptap/core';
 import { REPLACED_BY_EDITOR_MARKDOWN, editorMarkdown, markdownManager } from '../scripts/editor-markdown';
-import { apparatusNodes, citeLabel, noteExcerpt } from '../pages/lab/_long-form/editor-apparatus';
-import type { LibraryWork } from '../pages/lab/_long-form/apparatus';
+import { apparatusNodes, citationsIn, citeLabel, noteExcerpt } from '../pages/lab/_long-form/editor-apparatus';
+import { fromLibrary } from '../pages/lab/_long-form/work-types';
 
-const works = new Map<string, LibraryWork>([
-  ['eco', { key: 'eco', title: 'Ecological Literacy', author: 'David W. Orr', year: null, kind: 'book' }],
-  ['stria', { key: 'stria', title: 'Stria', author: 'The Band CAMINO', year: null, kind: null }],
-]);
+const works = new Map(
+  [
+    fromLibrary({ slug: 'eco', title: 'Ecological Literacy', year: null, kind: 'book', author: 'David W. Orr' }),
+    fromLibrary({ slug: 'stria', title: 'Stria', year: null, kind: null, author: 'The Band CAMINO' }),
+  ].map((w) => [w.key, w]),
+);
 const noop = () => {};
 const opts = { works, onEdit: noop, onCite: noop, onNote: noop };
 
-const essay = () =>
-  markdownManager(
-    [
-      StarterKit.configure(REPLACED_BY_EDITOR_MARKDOWN),
-      ...editorMarkdown({ breaks: false, copyAsMarkdown: true }),
-      ...apparatusNodes(opts),
-    ],
-    false,
-  );
+const extensions = () => [
+  StarterKit.configure(REPLACED_BY_EDITOR_MARKDOWN),
+  ...editorMarkdown({ breaks: false, copyAsMarkdown: true }),
+  ...apparatusNodes(opts),
+];
+const essay = () => markdownManager(extensions(), false);
+/** The parsed JSON as the editor holds it — a ProseMirror document. */
+const editorDoc = (json: JSONContent) => getSchema(extensions()).nodeFromJSON(json);
 const inline = (doc: JSONContent) => doc.content?.[0]?.content ?? [];
 
 describe('the syntax becomes chips, and back', () => {
@@ -66,4 +67,12 @@ describe('what a chip says', () => {
       'See the page and this, Orr, 7.',
     );
   });
+});
+
+it('every citation in a piece, in order — a chip, and one written inside a note, at the note', () => {
+  const m = essay();
+  const doc = m.parse('A [@eco, 4] then^[Compare [@stria] and \\[@not-a-cite].] and [@eco].');
+  const found = citationsIn(editorDoc(doc));
+  expect(found.map((c) => c.key)).toEqual(['eco', 'stria', 'eco']);
+  expect(found[1].pos).toBeLessThan(found[2].pos);
 });

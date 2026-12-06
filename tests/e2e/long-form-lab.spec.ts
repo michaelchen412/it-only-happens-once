@@ -751,6 +751,87 @@ test.describe('the long-form lab', () => {
       expect(writes).toEqual([]);
     });
 
+    test('the sheet keeps its size; a search that finds nothing makes the work, and comes back to cite it', async ({
+      page,
+    }) => {
+      const writes: string[] = [];
+      page.on('request', (r) => {
+        if (r.url().includes('/_actions/')) writes.push(r.url());
+      });
+      const sheet = await open(page, '?piece=notes');
+      await intoText(doc(sheet).locator('p').first());
+      await page.keyboard.press('End');
+      await page.keyboard.type(' Seen [@');
+      const cite = page.locator('#lf-cite-dialog');
+      await expect(cite).toHaveAttribute('open', '');
+      // Measured once it has finished opening (it scales up from 0.97).
+      await cite.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+      const before = await cite.boundingBox();
+      // Round one's box was as tall as its results, so its buttons moved as you typed.
+      await page.keyboard.type('A Film Never Made');
+      const add = cite.locator('[role="option"].lf-w-add');
+      await expect(add).toHaveText(/Add “A Film Never Made” to the Library/);
+      await expect(add).toHaveAttribute('aria-selected', 'true'); // nothing else matched
+      expect(await cite.boundingBox()).toEqual(before);
+
+      await page.keyboard.press('Enter'); // → its facts, in the same sheet
+      const facts = cite.locator('[data-lf-step="work"]');
+      await expect(facts).toBeVisible();
+      await expect(facts.locator('[data-field="title"]')).toHaveValue('A Film Never Made');
+      await facts.locator('.lf-wf-kind', { hasText: 'Film' }).click();
+      // The main maker follows the kind: a film's is its director.
+      await expect(facts.locator('[data-wf="role"]').first()).toHaveValue('director');
+      await facts.locator('[data-wf="name"]').first().fill('Denis Villeneuve');
+      await facts.locator('[data-field="publisher"]').fill('Paramount Pictures');
+      await facts.locator('[data-field="issued"]').fill('2016');
+      await expect(facts.locator('[data-lf-wf-first]')).toContainText(
+        'A Film Never Made, directed by Denis Villeneuve (Paramount Pictures, 2016)',
+      );
+      await expect(facts.locator('[data-lf-wf-missing]')).toHaveText('Everything a full citation needs.');
+      await page.keyboard.press('Enter'); // Add and cite → back, the work picked, the caret in "where in it"
+
+      await expect(facts).toBeHidden();
+      await expect(cite.locator('[data-lf-cite-loc-label]')).toHaveText('Time');
+      await expect(cite.locator('[data-lf-cite-loc]')).toBeFocused();
+      await page.keyboard.type('1:12:30');
+      await expect(cite.locator('[data-lf-cite-reads]')).toContainText('at 1:12:30.');
+      await page.keyboard.press('Enter');
+      await expect(cite).not.toHaveAttribute('open', '');
+      await expect(doc(sheet).locator('[data-cite="a-film-never-made"]')).toHaveText('Villeneuve, 1:12:30');
+      expect(await markdown(page)).toContain('Seen [@a-film-never-made, 1:12:30]');
+      // Kept in the tab, and sent with "Read it ↗"; written nowhere.
+      expect(await page.locator('[data-lf-readform] [name="works"]').inputValue()).toContain('"a-film-never-made"');
+      expect(writes).toEqual([]);
+    });
+
+    test('Sources: what the piece cites; a title goes to its next citation, “missing” to the first gap', async ({
+      page,
+    }) => {
+      const sheet = await open(page, '?piece=notes');
+      const rows = sheet.locator('.lf-src');
+      // The sample cites three works and one key no work has.
+      await expect(rows).toHaveCount(4);
+      await expect(rows.first().locator('.lf-src-by')).toContainText('cited 2 times');
+      await expect(sheet.locator('.lf-src--missing')).toContainText('@no-such-work-in-the-library?');
+
+      const key = await doc(sheet).locator('.lf-chip--cite').first().getAttribute('data-cite');
+      await rows.first().locator('.lf-src-go').click();
+      await expect(doc(sheet).locator(`.ProseMirror-selectednode[data-cite="${key}"]`)).toHaveCount(1);
+
+      // The Library holds no publisher for any work, so the first gap is that.
+      const gaps = rows.first().locator('.lf-src-facts');
+      await expect(gaps).toHaveText(/missing$/);
+      await gaps.click();
+      const facts = page.locator('#lf-cite-dialog [data-lf-step="work"]');
+      await expect(facts).toBeVisible();
+      await expect(facts.locator('[data-field="publisher"]')).toBeFocused();
+      await page.keyboard.type('Oxford University Press');
+      await facts.locator('[data-field="issued"]').fill('1992');
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#lf-cite-dialog')).not.toHaveAttribute('open', '');
+      await expect(gaps).toHaveText('Facts');
+    });
+
     test('a note is written in its own small editor; Enter is Done; a chip opens to change it', async ({ page }) => {
       const sheet = await open(page, '?piece=notes');
       await intoText(doc(sheet).locator('p').first());

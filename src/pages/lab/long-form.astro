@@ -103,7 +103,7 @@ import {
   notesPiece,
   type LabPiece,
 } from './_long-form/samples';
-import { apparatus, listWorks, type CiteStyle } from './_long-form/apparatus';
+import { apparatus, listWorks, withTabWorks } from './_long-form/apparatus';
 import Reveal from '../../components/Reveal.astro';
 import { bookOf } from '../../lib/book';
 import '../../styles/outline.css';
@@ -125,7 +125,9 @@ const pick = <T extends string>(list: readonly T[], v: string | null, d: T): T =
   list.includes(v as T) ? (v as T) : d;
 
 const pieces = await listPieces(Astro.locals.supabase);
-const works = await listWorks(Astro.locals.supabase);
+// The Library — and, when the writing bench sent its text, the works it made
+// or filled in in its tab (`works`, posted with the body; saved nowhere).
+const works = withTabWorks(await listWorks(Astro.locals.supabase), posted?.get('works'));
 const structured = defaultPiece(pieces);
 const control = controlPiece(pieces);
 const book = bookPiece(works);
@@ -176,18 +178,19 @@ if (typeof postedBody === 'string') {
   STEP 5 · NOTES AND CITATIONS. The body's `^[…]` and `[@key]` become marks
   and an end matter section here, before anything else reads it — so the
   chapters, the contents and the sheet all see the piece as a reader would
-  (`_long-form/apparatus.ts`). Three questions, three settings:
+  (`_long-form/apparatus.ts`). Two questions, two settings:
     · notes — how a mark opens: a popover, the margin, or the list at the end;
-    · cite  — numbered (a citation is a note) or author–date (it stays in the line);
     · foot  — Notes and Sources written out at the foot, or folded behind one
               line (ADR 0023 rejected "long, extended sections at the bottom").
+  How a citation READS is not a setting: the house style (Chicago notes-
+  bibliography, Michael's call 2026-12-06) — round one's author–date option
+  went with that choice.
 */
 const noteStyle = pick(['popover', 'margin', 'end'] as const, param('notes'), 'popover');
-const citeStyle = pick(['numbered', 'author-date'] as const satisfies readonly CiteStyle[], param('cite'), 'numbered');
 const noteFoot = pick(['open', 'folded'] as const, param('foot'), 'open');
 const rawBook = bookOf(item.bodyMarkdown);
-const app = apparatus(item.bodyMarkdown, works, citeStyle, rawBook.outline.length ? rawBook.top : 2);
-const hasApparatus = app.notes.length + app.cites.length > 0;
+const app = apparatus(item.bodyMarkdown, works, rawBook.outline.length ? rawBook.top : 2);
+const hasApparatus = app.notes.length > 0;
 /*
   ⚠ A GENERATED SAMPLE HAS NO SUBJECTS OR RELATED ROW, and "before or after
   the apparatus" cannot be judged against nothing — so a sample BORROWS the
@@ -286,9 +289,7 @@ const data = JSON.stringify({
   // chapter's matches to show.
   q: param('q') ?? '',
   qi: Number(param('qi') ?? 0) || 0,
-  notes: hasApparatus
-    ? { style: noteStyle, foot: noteFoot, notes: app.notes, cites: app.cites, citeSources: app.citeSources }
-    : null,
+  notes: hasApparatus ? { style: noteStyle, foot: noteFoot, notes: app.notes } : null,
 }).replace(/</g, '\\u003c');
 
 const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
@@ -381,17 +382,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
               </option>
             </select>
           </label>
-          <label class="lfr-field" title="A citation as a numbered note, or as (Author year) in the line">
-            <span>Citations</span>
-            <select name="cite">
-              <option value="numbered" selected={citeStyle === 'numbered'}>
-                Numbered
-              </option>
-              <option value="author-date" selected={citeStyle === 'author-date'}>
-                Author–date
-              </option>
-            </select>
-          </label>
           <label
             class="lfr-field"
             title="Notes and Sources come before the subjects and share row either way — written out, or folded behind one line"
@@ -432,6 +422,8 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
               textarea's content, and those spaces would become the text. A
               hidden input keeps its value exactly, line breaks included. */}
           <input type="hidden" name="body" value={postedBody} data-lfr-posted />
+          {/* And the tab's works, so a setting changed here re-renders the same citations. */}
+          <input type="hidden" name="works" value={String(posted?.get('works') ?? '')} data-lfr-posted />
         </>
       )
     }
@@ -836,12 +828,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     position: absolute;
     inset: -0.5em -0.45em;
   }
-  .reading .lfc {
-    white-space: nowrap;
-  }
-  .reading .lfc .rv__pop {
-    white-space: normal;
-  }
   .reading a.lfn-jump {
     text-decoration: none;
     color: var(--color-primary);
@@ -862,8 +848,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
      sheet's top bar. */
   .reading li[id^='lfn-'],
   .reading li[id^='lfs-'],
-  .reading [id^='lfn-ref-'],
-  .reading [id^='lfc-ref-'] {
+  .reading [id^='lfn-ref-'] {
     scroll-margin-top: 6rem;
   }
   .reading li[id^='lfn-']:target,

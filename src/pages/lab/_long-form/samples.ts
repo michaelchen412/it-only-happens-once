@@ -12,7 +12,10 @@
 // or in the client script; that is the structural half of the promise.
 
 import type { createSupabaseServerClient } from '../../../lib/supabase';
-import type { LibraryWork } from './apparatus';
+import type { LibraryWork } from './work-types';
+
+/** A work the Library knows is a book, and by whom — what the samples cite. */
+const isAuthoredBook = (w: LibraryWork) => w.typed && w.item.type === 'book' && !!w.item.author?.length;
 
 type DB = ReturnType<typeof createSupabaseServerClient>;
 
@@ -219,7 +222,7 @@ export function bookPiece(works: LibraryWork[] = []): LabPiece {
   // first note, and the book's measured size and shape would no longer be the
   // book the numbers in plan 47 were taken on.
   const rn = rng(5);
-  const books = works.filter((w) => w.kind === 'book' && w.author);
+  const books = works.filter(isAuthoredBook);
   let n = 0;
   const withNote = (para: string) => {
     if (rn() > 0.045) return para;
@@ -274,7 +277,7 @@ export function bookPiece(works: LibraryWork[] = []): LabPiece {
  * working when the Library changes. Generated words, labelled so.
  */
 export function notesPiece(works: LibraryWork[]): LabPiece {
-  const books = works.filter((w) => w.kind === 'book' && w.author).slice(0, 3);
+  const books = works.filter(isAuthoredBook).slice(0, 3);
   const cite = (k: number, locator = '') =>
     books[k]
       ? `[@${books[k].key}${locator ? `, ${locator}` : ''}]`

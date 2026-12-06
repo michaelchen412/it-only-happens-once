@@ -17,7 +17,9 @@
 // its first words — and opens to be written, the way a link opens its dialog.
 import { InputRule, Node, mergeAttributes } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
-import type { LibraryWork } from './apparatus';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import type { EditorView } from '@tiptap/pm/view';
+import { chipName, creatorsLine, type LibraryWork } from './work-types';
 
 // ── Reading the syntax ──────────────────────────────────────────────────────
 
@@ -38,13 +40,10 @@ function noteEnd(src: string): number {
 
 // ── How a chip says what it holds ───────────────────────────────────────────
 
-const surname = (name: string) =>
-  /^the\s/i.test(name) || !/\s/.test(name.trim()) ? name : name.trim().split(/\s+/).at(-1)!;
-
 /** A citation chip's words: "Orr, p. 41" — or the key, flagged, when no work has it. */
 export function citeLabel(works: Map<string, LibraryWork>, key: string, locator: string): string {
   const w = works.get(key);
-  const who = w ? (w.author ? surname(w.author) : w.title) : `@${key}?`;
+  const who = w ? chipName(w.item) : `@${key}?`;
   return locator ? `${who}, ${locator}` : who;
 }
 
@@ -57,6 +56,65 @@ export function noteExcerpt(works: Map<string, LibraryWork>, md: string): string
     .replace(/[*_`]+/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** `[@key` written in a note's text — not escaped (`\\[@`), as `apparatus.ts` reads it. */
+const CITE_IN_NOTE = /(?<!\\)\[@([A-Za-z0-9_][\w:.#$%&+?<>~/-]*)/g;
+
+/**
+ * Every citation in `doc`, in reading order: each chip, and each one written
+ * inside a note (at the note's place — the note is what the caret can reach).
+ * What the citing sheet's "In this piece" and the rail's Sources count.
+ */
+export function citationsIn(doc: PMNode): { key: string; pos: number }[] {
+  const out: { key: string; pos: number }[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name === 'citation') out.push({ key: node.attrs.key as string, pos });
+    else if (node.type.name === 'note') {
+      for (const m of (node.attrs.text as string).matchAll(CITE_IN_NOTE)) out.push({ key: m[1], pos });
+    }
+  });
+  return out;
+}
+
+/** Everything a citation chip shows, from the works as they stand. */
+function citeChip(works: Map<string, LibraryWork>, key: string, locator: string) {
+  const w = works.get(key);
+  return {
+    label: citeLabel(works, key, locator),
+    title: w
+      ? [creatorsLine(w.item), w.item.title, locator].filter(Boolean).join(', ')
+      : `No work in the Library is keyed “${key}”`,
+    className: `lf-chip lf-chip--cite${w ? '' : ' lf-chip--missing'}`,
+  };
+}
+
+/**
+ * Redraw every chip in `view` from `works` — after a work is added or its facts
+ * change in the citing sheet, so "Godin, p. 41" says what the work now says.
+ *
+ * ⚠ IN THE DOM, NOT BY A TRANSACTION. ProseMirror redraws a node only when
+ * the node changes, and these have not (the key is the same key); a no-op
+ * attribute write would put a step on the undo stack for nothing. Writing into
+ * a leaf chip's own DOM is safe: a node view with no content hole ignores
+ * mutations inside it, and the next real redraw renders the same thing from
+ * the same works.
+ */
+export function redrawChips(view: EditorView, works: Map<string, LibraryWork>) {
+  view.state.doc.descendants((node, pos) => {
+    const dom = view.nodeDOM(pos);
+    if (!(dom instanceof HTMLElement)) return;
+    if (node.type.name === 'citation') {
+      const c = citeChip(works, node.attrs.key as string, node.attrs.locator as string);
+      dom.textContent = c.label;
+      dom.title = c.title;
+      dom.className = `${c.className}${dom.classList.contains('ProseMirror-selectednode') ? ' ProseMirror-selectednode' : ''}`;
+    } else if (node.type.name === 'note') {
+      const words = noteExcerpt(works, node.attrs.text as string);
+      dom.textContent = words || 'Empty note';
+      dom.title = words;
+    }
+  });
 }
 
 // ── The nodes ───────────────────────────────────────────────────────────────
@@ -100,18 +158,16 @@ export const Citation = Node.create<ApparatusOptions>({
   ],
   renderHTML({ node, HTMLAttributes }) {
     const { key, locator } = node.attrs as { key: string; locator: string };
-    const w = this.options.works.get(key);
+    const c = citeChip(this.options.works, key, locator);
     return [
       'span',
       mergeAttributes(HTMLAttributes, {
         'data-cite': key,
         'data-locator': locator,
-        class: `lf-chip lf-chip--cite${w ? '' : ' lf-chip--missing'}`,
-        title: w
-          ? `${w.author ? `${w.author}, ` : ''}${w.title}${locator ? `, ${locator}` : ''}`
-          : `No work in the Library is keyed “${key}”`,
+        class: c.className,
+        title: c.title,
       }),
-      citeLabel(this.options.works, key, locator),
+      c.label,
     ];
   },
   markdownTokenizer: {

@@ -453,8 +453,9 @@ test.describe('the long-form lab · reading', () => {
       await trigger.click();
       await expect(marks.nth(1).locator('.rv__pop')).toBeVisible();
       await expect(marks.nth(1).locator('.rv__pop')).toContainText('David W. Orr, Ecological Literacy');
-      // The second time a work is cited, the short form.
-      await expect(page_(page).locator('li#lfn-3')).toContainText(/^Orr, Ecological Literacy, p\. 112\./);
+      // The second time a work is cited, the short form: Chicago's, by its
+      // main title (the house style, `_long-form/csl.ts`).
+      await expect(page_(page).locator('li#lfn-3')).toContainText(/^Orr, Ecological Literacy, 112\./);
       // Sources: once each, by surname, one stop after an initial.
       await expect(page_(page).locator('li[id^="lfs-"]')).toContainText(['Aurelius', 'Orr, David W. Ecological']);
       await expect(page.locator('.lfr-warn')).toContainText('no-such-work-in-the-library');
@@ -499,14 +500,53 @@ test.describe('the long-form lab · reading', () => {
       await expect(btn).toHaveAttribute('aria-expanded', 'true');
     });
 
-    test('author–date keeps a citation in the line, its brackets with it', async ({ page }) => {
-      await open(page, '?piece=notes&cite=author-date');
-      const cite = page_(page).locator('.lfc').first();
-      await expect(cite).toHaveText(/^\(Orr n\.d\., p\. 41\)/);
-      await cite.locator('.rv__trigger').click();
-      await expect(cite.locator('.rv__pop')).toContainText('Ecological Literacy');
-      // Notes are numbered alone.
-      await expect(page_(page).locator('.lfn[data-rv-live]')).toHaveCount(4);
+    test('a work made in the writing tab is cited in the house style: a film by its director, a time a place in it', async ({
+      page,
+    }) => {
+      // As "Read it ↗" sends it: the text, and the tab's works beside it.
+      const works = JSON.stringify([
+        {
+          key: 'arrival',
+          typed: true,
+          item: {
+            id: 'arrival',
+            type: 'motion_picture',
+            title: 'Arrival',
+            director: [{ given: 'Denis', family: 'Villeneuve' }],
+            publisher: 'Paramount Pictures',
+            issued: { 'date-parts': [[2016]] },
+          },
+        },
+      ]);
+      await open(page, '?piece=notes');
+      await page.evaluate((works) => {
+        const f = document.createElement('form');
+        f.method = 'post';
+        f.action = '/lab/long-form';
+        const fields = {
+          piece: 'blank',
+          title: 'Seen',
+          body: 'Seen once [@arrival, 1:12:30]. Seen again [@arrival, 1:40:02].',
+          book: 'whole',
+          works,
+        };
+        for (const [name, value] of Object.entries(fields)) {
+          const i = document.createElement('input');
+          i.type = 'hidden';
+          i.name = name;
+          i.value = value;
+          f.append(i);
+        }
+        document.body.append(f);
+        f.submit();
+      }, works);
+      await expect(page.locator('li#lfn-1')).toContainText(
+        /^Arrival, directed by Denis Villeneuve \(Paramount Pictures, 2016\), at 1:12:30\./,
+      );
+      await expect(page.locator('li#lfn-2')).toContainText(/^Arrival, at 1:40:02\./);
+      await expect(page.locator('li#lfs-1')).toHaveText('Villeneuve, Denis, dir. Arrival. Paramount Pictures, 2016.');
+      // Kept for the page's own re-posts (a setting changed re-renders the same citations).
+      await expect(page.locator('input[name="works"][data-lfr-posted]')).toHaveValue(works);
     });
   });
 });
