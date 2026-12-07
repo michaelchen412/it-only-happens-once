@@ -135,7 +135,10 @@ export function initReveal() {
     // numbers. The correction is sub-pixel whenever the blind guess was fine.
     pop.addEventListener('beforetoggle', (e) => {
       const opening = (e as ToggleEvent).newState === 'open';
-      if (opening) place();
+      if (opening) {
+        follow(true);
+        place();
+      }
       trigger.setAttribute('aria-expanded', String(opening));
     });
     /*
@@ -193,7 +196,10 @@ export function initReveal() {
       if ((e as ToggleEvent).newState === 'open') {
         place();
         makeRoom();
-      } else if (addedRoom) {
+        return;
+      }
+      follow(false);
+      if (addedRoom) {
         addedRoom.el.style.paddingBottom = addedRoom.before;
         addedRoom = null;
       }
@@ -211,11 +217,29 @@ export function initReveal() {
     // 8px gap under the trigger while the sheet moved 250px beneath it, ending
     // up 242px ADRIFT and still open. Capture phase hears every scroller in the
     // document, which is what this always meant.
-    document.addEventListener('scroll', () => pop.matches(':popover-open') && place(), {
-      passive: true,
-      capture: true,
-    });
-    window.addEventListener('resize', () => pop.matches(':popover-open') && place(), { passive: true });
+    //
+    // ⚠ HELD ONLY WHILE THE BOX IS OPEN (2026-12-07). These were added once per
+    // paired popover and never removed — on `document` and `window`, which a
+    // client-side navigation keeps — so every essay, quote and timestamp a
+    // reader passed left two listeners behind, each holding its discarded
+    // page, all of them running on every scroll for the rest of the visit.
+    // They are taken on at `beforetoggle` (before `makeRoom` scrolls, which
+    // relies on them) and off at the closing `toggle`. A box removed while open
+    // fires no toggle, so the listener also lets go the first time it finds
+    // its box gone.
+    let following = false;
+    const reposition = () => (pop.isConnected ? place() : follow(false));
+    function follow(on: boolean) {
+      if (on === following) return;
+      following = on;
+      if (on) {
+        document.addEventListener('scroll', reposition, { passive: true, capture: true });
+        window.addEventListener('resize', reposition, { passive: true });
+      } else {
+        document.removeEventListener('scroll', reposition, { capture: true });
+        window.removeEventListener('resize', reposition);
+      }
+    }
   }
 
   const pairAll = (root: ParentNode) => root.querySelectorAll<HTMLElement>('[data-rv]').forEach(pair);

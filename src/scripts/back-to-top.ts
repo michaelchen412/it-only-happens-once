@@ -27,6 +27,12 @@ function wire(btn: HTMLElement) {
   let ticking = false;
   const update = () => btn.classList.toggle('is-visible', scrollTopOf(scroller) > THRESHOLD);
   const onScroll = () => {
+    // ⚠ A WINDOW LISTENER OUTLIVES ITS BUTTON (2026-12-07). The page-level
+    // button listens on `window`, which a client-side navigation keeps, while
+    // the button goes with the old body — so every page added one more
+    // listener, each holding its whole discarded page in memory, for the rest
+    // of the visit. The first scroll after the button has gone takes it off.
+    if (!btn.isConnected) return scroller.removeEventListener('scroll', onScroll);
     if (ticking) return;
     ticking = true;
     requestAnimationFrame(() => {
