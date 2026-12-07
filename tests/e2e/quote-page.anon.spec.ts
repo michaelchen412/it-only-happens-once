@@ -336,13 +336,29 @@ test.describe('an essay the Reader had to FETCH', () => {
   }
 
   test('its share mark is bound — a fetched article brings no working scripts of its own', async ({ page }) => {
+    // The clipboard path, made observable: no native share sheet to open, and a
+    // clipboard that records what it was handed.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async (t: string) => void ((window as unknown as { __copied: string }).__copied = t) },
+        configurable: true,
+      });
+    });
     await page.goto(`/blog?q=zzq-matches-nothing#read=${publishedSlug}`);
     await expect(page.locator('#site-reader .reading')).toBeVisible();
     await expect(page.locator('template[data-reader-content]'), 'the search still shipped templates').toHaveCount(0);
-    // The behaviour is delegated from `document` and flags itself on <html>, so
-    // this asks the one question that matters: did the delegation get installed?
-    await expect(page.locator('html')).toHaveAttribute('data-share-bound', '1');
-    await expect(page.locator('#site-reader [data-share]')).toHaveCount(1);
+    // ⚠ ASKED OF THE BEHAVIOUR, NOT OF A FLAG. This used to assert
+    // `data-share-bound` on <html> — the very flag a client-side navigation
+    // strips (scripts/bind-once.ts), so a green here never proved the control
+    // worked on any page but the first. Press it; the link must be handed over.
+    const mark = page.locator('#site-reader [data-share]');
+    await expect(mark).toHaveCount(1);
+    await mark.click();
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __copied?: string }).__copied ?? ''))
+      .toMatch(new RegExp(`^https?://[^/]+/.*${publishedSlug}`));
+    await expect(page.locator('.share-said')).toHaveText('Link copied');
   });
 
   test('its reveals pair, open, and follow the sheet when it scrolls', async ({ page }) => {
@@ -404,5 +420,57 @@ test.describe('an essay the Reader had to FETCH', () => {
         message: isSheet ? 'the sheet came unpinned from the floor' : 'the popover stayed put while the sheet moved',
       })
       .toBeLessThan(24);
+  });
+});
+
+/*
+  ⚠ AND AFTER A CLIENT-SIDE NAVIGATION, which is how nearly every reader
+  reaches the feed (2026-12-07). The ClientRouter REPLACES <body> on every
+  navigation, and the pairing observer used to watch `document.body` — so once
+  a reader had clicked from any page to /blog, nothing the Reader cloned was
+  paired. Measured in production: /blog loaded directly paired 2 of 2 Reveals
+  in an opened essay; /blog reached from /about paired 0 of 2. Every spec above
+  starts with `page.goto`, which is exactly why none of them could see it.
+*/
+test.describe('the Reader after a client-side navigation', () => {
+  test('its reveals still pair', async ({ page }) => {
+    await page.goto('/blog');
+    const slug = await page.evaluate(
+      () =>
+        [...document.querySelectorAll<HTMLTemplateElement>('template[data-reader-content]')].find(
+          (t) => t.content.querySelector('[data-rv]') !== null,
+        )?.dataset.readerContent ?? null,
+    );
+    test.skip(!slug, 'no essay on the feed closes with a constellation or a related list');
+
+    // Away and back by the site's own links — router navigations, two body
+    // swaps. ⚠ THE FEED MUST BE LOADED FIRST, AND IT IS (above): the pairing
+    // module has to have run against an EARLIER body for the bug to exist. A
+    // `page.goto('/about')` here would start the tab fresh, the Reader's
+    // script would first run after the swap into /blog, and this spec passed
+    // against the broken code — checked, 2026-12-07.
+    const go = async (href: string) => {
+      const link = page.locator(`header a[href="${href}"]:visible`).first();
+      if (!(await link.count())) await page.locator('#menu-toggle').click(); // a phone: the nav is in the menu
+      await page.locator(`header a[href="${href}"]:visible`).first().click();
+      await page.waitForURL(new RegExp(`${href}$`));
+    };
+    // ⚠ AND THE SHEET IS OPENED ONCE BEFORE LEAVING — a reader who read one
+    // essay, looked at About, and came back for another. In DEV each Reveal's
+    // own script sits inside the templates and first runs on the first clone,
+    // which re-bound against the CURRENT body by luck and hid the bug when the
+    // first open came after the navigation. Production bundles that script up
+    // front, so there is no such luck; this ordering takes it away here too.
+    await page.locator(`#feed-list [data-read="${slug}"]`).first().click();
+    await expect(page.locator('#site-reader')).toHaveJSProperty('open', true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#site-reader')).toHaveJSProperty('open', false);
+
+    await go('/about');
+    await go('/blog');
+    await page.locator(`#feed-list [data-read="${slug}"]`).first().click();
+    const host = page.locator('#site-reader .reader-inner [data-rv]').first();
+    await expect(host).toBeAttached();
+    await expect(host).toHaveAttribute('data-rv-live', '');
   });
 });
