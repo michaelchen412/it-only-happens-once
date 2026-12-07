@@ -253,6 +253,15 @@ Action is additive, and it exists for the two things the gate leaves open:
   those seven never entered the deployed function, and two shipped *bundled*,
   absent from the function's `node_modules` entirely. Grep the server chunk,
   not the folder.
+- **⚠ `overrides` in `package.json` carries `tar ^8` for `@mapbox/node-pre-gyp`
+  only.** The chain is `@astrojs/vercel` → `@vercel/nft` (the build-time file
+  tracer) → node-pre-gyp, whose latest release still asks for `tar ^7.4.0`, and
+  every 7.x carries the high advisories fixed in 8.0.2 — so no in-range update
+  can clear it, and `npm audit fix` says "fix available" and changes nothing.
+  nft only requires node-pre-gyp's `versioning`/`napi` helpers to locate native
+  binaries; the `tar.extract`/`tar.create` calls live in its `install` and
+  `package` commands, which a build never runs, and tar 8 still exports both.
+  **Drop the override once node-pre-gyp's own range admits tar 8.**
 - **⚠ Deliberately not on every commit, since 2026-08-19** — and until then it
   was, because this section said "scheduled" while the YAML gated nothing. That
   mismatch is what hid the cost. `npm audit` reads `package-lock.json`: it

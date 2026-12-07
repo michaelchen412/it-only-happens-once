@@ -24,7 +24,15 @@
 //     now the editor shows the link the reader gets.
 //   · `~one tilde~` is strikethrough in the editor, as it always was on the page.
 //   · runs of spaces inside a line are kept, not collapsed; HTML collapses them.
-import { Extension, getSchema, type AnyExtension, type Editor, type JSONContent } from '@tiptap/core';
+import {
+  Extension,
+  getSchema,
+  type AnyExtension,
+  type Editor,
+  type JSONContent,
+  type MarkdownParseHelpers,
+  type MarkdownParseResult,
+} from '@tiptap/core';
 import HardBreak from '@tiptap/extension-hard-break';
 import { BulletList, OrderedList } from '@tiptap/extension-list';
 import Paragraph from '@tiptap/extension-paragraph';
@@ -211,7 +219,7 @@ class EditorMarkdownManager extends MarkdownManager {
  * only the shape, which is what these do. A rule has no words, and is dropped.
  */
 type Tok = { type?: string; text?: string; tokens?: Tok[]; items?: { tokens?: Tok[] }[] };
-type ParseHelpers = Parameters<ParseMarkdown>[1];
+type ParseHelpers = MarkdownParseHelpers;
 const inlineOf = (t: Tok, h: ParseHelpers) => h.parseInline((t.tokens ?? []) as never);
 const linesOf = (text: string): JSONContent[] =>
   text
@@ -328,18 +336,21 @@ const tight = {
   },
 };
 type ListToken = { loose?: boolean; raw?: string };
-type ParseMarkdown = NonNullable<typeof BulletList.config.parseMarkdown>;
 const isTight = (token: ListToken) =>
   typeof token.loose === 'boolean' ? !token.loose : !/\n[ \t]*\n/.test((token.raw ?? '').trimEnd());
-/** The package's own list parser, and the list's spacing on what it made. */
-const keepingTight =
-  (parse: ParseMarkdown): ParseMarkdown =>
-  (token, helpers) => {
-    const out = parse(token, helpers);
-    return out && !Array.isArray(out) && 'type' in out && out.type
-      ? { ...out, attrs: { ...out.attrs, tight: isTight(token as ListToken) } }
-      : out;
-  };
+/**
+ * The list's spacing, on what the package's own list parser made.
+ *
+ * ⚠ THAT PARSER IS REACHED THROUGH `this.parent`, NOT `BulletList.config`. The
+ * package calls `parseMarkdown` bound to the extension (`name`, `options`,
+ * `storage`, `parent`) and its own parsers are entitled to use that `this`;
+ * lifting one off `.config` and calling it bare passes `this` as undefined.
+ * @tiptap 3.35 typed that binding, and the bare call stopped compiling.
+ */
+const keepingTight = (out: MarkdownParseResult, token: ListToken): MarkdownParseResult =>
+  out && !Array.isArray(out) && 'type' in out && out.type
+    ? { ...out, attrs: { ...out.attrs, tight: isTight(token) } }
+    : out;
 const renderList = (node: JSONContent, h: { renderChildren: (n: JSONContent[], sep?: string) => string }) =>
   node.content ? h.renderChildren(node.content, node.attrs?.tight === false ? '\n\n' : '\n') : '';
 
@@ -347,7 +358,9 @@ const EditorBulletList = BulletList.extend({
   addAttributes() {
     return { ...this.parent?.(), ...tight };
   },
-  parseMarkdown: keepingTight(BulletList.config.parseMarkdown!),
+  parseMarkdown(token, helpers) {
+    return keepingTight(this.parent!(token, helpers), token);
+  },
   renderMarkdown: renderList,
 });
 
@@ -355,7 +368,9 @@ const EditorOrderedList = OrderedList.extend({
   addAttributes() {
     return { ...this.parent?.(), ...tight };
   },
-  parseMarkdown: keepingTight(OrderedList.config.parseMarkdown!),
+  parseMarkdown(token, helpers) {
+    return keepingTight(this.parent!(token, helpers), token);
+  },
   renderMarkdown: renderList,
 });
 
