@@ -1,13 +1,18 @@
-// The long-form lab's notes and citations on the reading bench (plan 47 ·
-// step 5): `_long-form/apparatus.ts`, with the house style applied by
-// `_long-form/csl.ts` (Chicago notes-bibliography, 18th ed.).
+// Notes and citations in the house style (ADR 0048): Chicago notes-
+// bibliography, 18th edition, applied by citeproc (`lib/csl.ts`) through the
+// shipped resolver (`lib/apparatus.ts`). Born on the long-form lab's reading
+// bench (plan 47 · step 5); the goldens moved with the code.
 import { describe, expect, it } from 'vitest';
-import { apparatus, findApparatus, withTabWorks } from '../pages/lab/_long-form/apparatus';
+import { apparatus as resolve } from '../lib/apparatus';
+import { findApparatus } from '../lib/apparatus-syntax';
+import * as csl from '../lib/csl';
 import { preview } from '../lib/csl';
 import type { LibraryWork } from '../lib/work-types';
 import { bookOf } from '../lib/book';
 import { renderMarkdown } from '../lib/markdown';
 
+/** The resolver with the house style to hand, as a loaded piece gets it. */
+const apparatus = (md: string, ws: LibraryWork[], top: number) => resolve(md, ws, top, csl);
 const work = (key: string, item: Omit<LibraryWork['item'], 'id'>): LibraryWork => ({
   key,
   item: { id: key, ...item },
@@ -129,15 +134,6 @@ describe('notes in the house style', () => {
     const odd = work('odd', { type: 'book', title: 'snake_case_life', author: [{ literal: 'Anon' }] });
     // (Capitalised by the style, as a title should be; the underscores kept.)
     expect(apparatus('[@odd]', [odd], 2).notes[0]).toContain('<i>Snake_case_life</i>');
-  });
-});
-
-describe('the works the writing bench made in its tab', () => {
-  it('lie over the stored ones, and are marked as the tab’s', () => {
-    const tab = [{ key: 'strategy', item: { ...works[0].item, publisher: 'Penguin' }, typed: true }];
-    const merged = withTabWorks(works, JSON.stringify(tab));
-    expect(merged.find((w) => w.key === 'strategy')).toMatchObject({ origin: 'tab', item: { publisher: 'Penguin' } });
-    expect(withTabWorks(works, 'not json')).toBe(works);
   });
 });
 

@@ -155,6 +155,80 @@ test.describe('notes and citations in the writing sheet', () => {
     expect(workSaves).toBe(0); // the work's facts were not touched
   });
 
+  test('a work the Library lacks is made in the citing sheet, saved to the Library on Cite, and cited', async ({
+    page,
+  }) => {
+    const made: Record<string, string>[] = [];
+    const { saves } = await openPiece(page, 'Seen once.', {
+      'works.save': (req) => {
+        made.push(formFields(req));
+        return { ok: true, id: '00000000-0000-4000-8000-000000000009', key: 'a-film-never-made' };
+      },
+    });
+    await doc(page).locator('p').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' [@');
+    const sheet = page.locator('#cite-sheet');
+    await expect(sheet).toBeVisible();
+    // The quote sheet's combo: nothing matches, so its last row adds what you typed.
+    await page.keyboard.type('A Film Never Made');
+    await expect(sheet.locator('.entity-combo__opt--create')).toHaveText(/Add work “A Film Never Made”/);
+    await page.keyboard.press('Enter');
+    // No second step: the work's facts open beneath, its title given, its kind asked.
+    const work = sheet.locator('[data-cs-work]');
+    await expect(work).toBeVisible();
+    await expect(work.locator('[data-field="title"]')).toHaveValue('A Film Never Made');
+    await expect(work.locator('[data-wf-kind]')).toBeFocused();
+    await work.locator('[data-wf-kind]').selectOption({ label: 'Film' });
+    // The main maker follows the kind: a film's is its director.
+    await expect(work.locator('[data-wf="role"]').first()).toHaveValue('director');
+    await work.locator('[data-wf-people] .entity-combo__field').first().fill('Denis Villeneuve');
+    await work.locator('[data-field="publisher"]').fill('Paramount Pictures');
+    await work.locator('[data-field="issued"]').fill('2016');
+    await sheet.locator('[data-cs-loc]').fill('1:12:30');
+    await sheet.locator('[data-cs-apply]').click();
+
+    await expect(sheet).toBeHidden();
+    expect(made).toHaveLength(1);
+    expect(made[0].title).toBe('A Film Never Made');
+    expect(JSON.parse(made[0].facts)).toMatchObject({
+      type: 'motion_picture',
+      director: [{ given: 'Denis', family: 'Villeneuve' }],
+      publisher: 'Paramount Pictures',
+    });
+    await expect(chips(page)).toHaveText(['Villeneuve, 1:12:30']);
+    await settle(page);
+    expect(saves.at(-1)?.body).toBe('Seen once. [@a-film-never-made, 1:12:30]');
+  });
+
+  test('Sources: a title goes to its next citation; “missing” opens just the work, and fills it in', async ({
+    page,
+  }) => {
+    const made: Record<string, string>[] = [];
+    await openPiece(page, BODY, {
+      'works.save': (req) => {
+        made.push(formFields(req));
+        return { ok: true, id: LIBRARY.works[1].id, key: 'walden' };
+      },
+    });
+    const walden = sources(page).locator('.lf-src', { hasText: 'Walden' });
+    await walden.locator('.lf-src-go').click();
+    // Walden is cited inside the note, so the note's chip is what is selected.
+    await expect(doc(page).locator('.ProseMirror-selectednode')).toHaveClass(/lf-chip--note/);
+
+    await walden.locator('.lf-src-facts').click();
+    const sheet = page.locator('#cite-sheet');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator('[data-cs-citation]')).toBeHidden(); // just the work: no citation to place
+    await expect(sheet.locator('[data-field="publisher"]')).toBeFocused();
+    await page.keyboard.type('Ticknor and Fields');
+    await sheet.locator('[data-field="issued"]').fill('1854');
+    await sheet.locator('[data-cs-apply]').click();
+    await expect(sheet).toBeHidden();
+    expect(JSON.parse(made[0].facts)).toMatchObject({ publisher: 'Ticknor and Fields' });
+    await expect(walden.locator('.lf-src-facts')).toHaveText('Facts');
+  });
+
   test('a key no work has stops Publish — said before it is pressed', async ({ page }) => {
     const { saves } = await openPiece(page, 'As he has it [@meditations]. And [@ghost, 9].');
     await expect(doc(page).locator('.lf-chip--missing')).toHaveText(['@ghost?, 9']);

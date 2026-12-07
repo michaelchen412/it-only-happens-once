@@ -75,20 +75,18 @@ import {
   notesPiece,
   type LabPiece,
 } from '../../lab/_long-form/samples';
-import { listAuthors, listWorks } from '../../lab/_long-form/apparatus';
-import EntityCombo from '../../../components/admin/EntityCombo.astro';
-import SheetHeader from '../../../components/admin/SheetHeader.astro';
-import { WORK_TYPES } from '../../../lib/work-types';
+import { loadCiteLibrary } from '../../../lib/cite-works';
+// The chips are the shipped ones (`scripts/editor-apparatus.ts`), so their look is too.
+import '../../../styles/editor-apparatus.css';
 
 if (import.meta.env.PROD) return Astro.redirect('/', 302);
 
 const pieces = await listPieces(Astro.locals.supabase);
 const structured = defaultPiece(pieces);
 const control = controlPiece(pieces);
-// The Library, for citations (step 5): read like everything else here, with
-// your session — a `select`, never a write.
-const works = await listWorks(Astro.locals.supabase);
-const authors = await listAuthors(Astro.locals.supabase);
+// The Library, so a citation's chip names its work (step 5): the writing
+// sheet's own read (`lib/cite-works.ts`) — a `select`, never a write.
+const works = (await loadCiteLibrary(Astro.locals.supabase)).works.map((w) => w.work);
 const book = bookPiece(works);
 const notesSample = notesPiece(works);
 
@@ -103,19 +101,7 @@ const piece: LabPiece =
   book;
 
 // `<` escaped so a body containing `</script>` cannot end the data block early.
-const data = JSON.stringify({ key: piece.key, title: piece.title, body: piece.body, works, authors }).replace(
-  /</g,
-  '\\u003c',
-);
-
-// The citing sheet's "What it is": a dropdown (Michael, 2026-12-06, over
-// round two's pills), in two groups — what is read, and what is watched or
-// heard — so a film is not hunted for among five kinds of text.
-const WRITTEN = new Set(['book', 'chapter', 'article-journal', 'article-magazine', 'webpage']);
-const KIND_GROUPS = [
-  { label: 'Read', types: WORK_TYPES.filter((t) => WRITTEN.has(t.id)) },
-  { label: 'Watched or heard', types: WORK_TYPES.filter((t) => !WRITTEN.has(t.id)) },
-];
+const data = JSON.stringify({ key: piece.key, title: piece.title, body: piece.body, works }).replace(/</g, '\\u003c');
 
 const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
 ---
@@ -206,8 +192,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
           <input type="hidden" name="body" />
           <input type="hidden" name="book" />
           <input type="hidden" name="at" />
-          {/* The works made or corrected in this tab — the reading bench lays them over the Library. */}
-          <input type="hidden" name="works" />
         </form>
         <button type="button" class="lf-btn" data-lf-copy>Copy as Markdown</button>
         <button type="button" class="lf-btn" data-lf-close title="Close the sheet to read what this lab is for"
@@ -264,21 +248,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       </div>
       <div id="ws-toolbar" class="border-base-300 bg-base-100/95 flex shrink-0 flex-wrap items-center border-b">
         <EditorToolbar class="py-1.5 pl-6" h4 />
-        {
-          /* STEP 5 · a note and a citation, the lab's own (`_long-form/
-            editor-apparatus.ts`). `data-lf-cmd`, not `data-cmd`: the shared
-            toolbar's commands are `mountRichEditor`'s, and these are not. Also
-            typed: `^[` opens a note, `[@` the Library. */
-        }
-        <div class="flex items-center gap-1 py-1.5 pr-6" role="group" aria-label="Notes and citations">
-          <span class="bg-base-300 mx-1 h-5 w-px"></span>
-          <button type="button" class="tt-btn" data-lf-cmd="note" title="Add a note  ( ^[ )" aria-label="Add a note">
-            <Icon name="ph:note-pencil" class="mx-auto size-4" />
-          </button>
-          <button type="button" class="tt-btn" data-lf-cmd="cite" title="Cite a work  ( [@ )" aria-label="Cite a work">
-            <Icon name="ph:books" class="mx-auto size-4" />
-          </button>
-        </div>
       </div>
 
       <div id="ws-scroll" class="grow overflow-y-auto overscroll-contain" data-lf-scroller>
@@ -388,21 +357,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
               {/* Where a dragged section will land (step 3 · W4), indented to its own level. */}
               <div class="lf-drop" data-lf-drop hidden aria-hidden="true"></div>
               <div class="lf-hits" data-lf-hits hidden aria-live="polite"></div>
-              {
-                /* STEP 5 · SOURCES — every work the piece cites, in the order it
-                  is first cited, with how often and what it still lacks. Under
-                  the outline because it is the same kind of thing: a map of the
-                  piece, by what it draws on rather than how it is divided. A
-                  title goes to its next citation; "Facts" opens the work's facts
-                  in the citing sheet — where a missing year is fixed once, for
-                  every note that cites it. */
-              }
-              <section class="lf-sources" aria-labelledby="lf-sources-h" data-lf-sources hidden>
-                <p id="lf-sources-h" class="lf-sources-h">
-                  <span>Sources</span><span class="lf-sources-n" data-lf-sources-n></span>
-                </p>
-                <ul class="lf-sources-list" data-lf-sources-list></ul>
-              </section>
             </div>
           </nav>
           <div id="ws-panel-doc" class="mx-auto w-full max-w-2xl px-6 pt-10 pb-24" data-lf-flashhost>
@@ -435,158 +389,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     </div>
   </dialog>
   <LinkDialog id="lf-link-dialog" />
-  {
-    /* STEP 5 · THE CITING SHEET (round three). A citation is CHOSEN, never
-      typed — a key typed by hand is how a wrong one gets in — and the chip then
-      shows the work's maker, so a wrong pick is visible in the line.
-
-      A SHEET, AND THE QUOTE SHEET'S GRAMMAR (Michael, 2026-12-06: *"this
-      shouldnt be a dialog, but an actual sheet, and same editing experience as
-      the normal workflow of attributing work, e.g. creating a quote"*). So:
-      the drawer, the `.f` fields, `EntityCombo` for the work with its pinned
-      "＋ Add work “…”" row, a free-text "Where in it" ("exactly as you'd say it
-      out loud", ADR 0017), the preview of what the reader sees, and ADR
-      0032's dismiss guard.
-
-      Round two was a centred dialog in two steps — find, then a facts form —
-      which answered *"no sheet to create anything and then go back"* by
-      stepping back. A sheet has the room not to step at all: the work's facts
-      sit UNDER the citation, filled in by picking a work or begun by "＋ Add",
-      and one Cite commits both. Nothing to go back to.
-
-      ⚠ FROM BEFORE WHO — THE QUOTE SHEET RUNS WHO → FROM, AND THIS DELIBERATELY
-      DOES NOT. A quote's Who is whose WORDS they are, which can differ from the
-      work's author ("quoted in Seneca") and is what the reader's line leads
-      with, so it is chosen first and scopes the works. A citation points at a
-      WORK, and its makers are facts OF the work — the same in every note that
-      cites it — so they live in the work's section, not beside the pick.
-
-      ⚠ A WORK MADE OR CORRECTED HERE LIVES IN THIS TAB (`sessionStorage`)
-      until the piece ships — Michael's call, 2026-12-06. The Library is never
-      written; "Read it ↗" sends the tab's works along with the text. */
-  }
-  <dialog id="lf-cite-dialog" class="lf-cs drawer-dialog w-full max-w-2xl" aria-labelledby="lf-cite-h">
-    <div class="flex h-full flex-col">
-      <SheetHeader titleId="lf-cite-h" title="Cite a work" />
-      <div class="grow overflow-y-auto overscroll-contain" data-lf-cs-scroll>
-        <div class="flex flex-col gap-4 p-6 font-sans">
-          <div class="flex flex-col gap-3" data-lf-cs-citation>
-            <label class="f">
-              <span class="f__k">From what</span>
-              <EntityCombo
-                id="lf-cite-work"
-                name="work_name"
-                idName="work_key"
-                noun="work"
-                label="From what"
-                placeholder="A title, or who made it"
-              />
-              <span class="f__h">The works this piece already cites come first.</span>
-            </label>
-            <label class="f">
-              <span class="f__k">Where in it</span>
-              <input autocomplete="off" data-lf-cite-loc />
-              <span class="f__h">A page, a chapter, a time — exactly as you’d say it out loud.</span>
-            </label>
-          </div>
-          {
-            /* What the reader will see, as the quote sheet's "Shows as / Behind
-              it" — here the note and the Sources entry, in the house style
-              (`/lab/cite-preview`). The judgement happens on the sentence, not
-              on the fields. */
-          }
-          <div class="lf-cs-preview" aria-live="polite">
-            <div class="lf-cs-row">
-              <span class="lf-cs-row-k" data-lf-cite-reads-k>Reads as</span>
-              <span class="lf-cs-row-v" data-lf-cite-reads></span>
-            </div>
-            <div class="lf-cs-row">
-              <span class="lf-cs-row-k">In Sources</span>
-              <span class="lf-cs-row-v" data-lf-cite-entry></span>
-            </div>
-            <p class="lf-cs-missing" data-lf-cite-missing></p>
-          </div>
-
-          <section class="lf-cs-work" aria-labelledby="lf-cs-work-h" data-lf-cs-work hidden>
-            <h3 id="lf-cs-work-h" class="sec__k">The work</h3>
-            <p class="f__h -mt-2" data-lf-wf-note>
-              Every citation of it reads from these. Kept in this tab — the Library is not changed.
-            </p>
-            <label class="f">
-              <span class="f__k">What it is</span>
-              <select data-lf-wf-kind>
-                <option value="" data-lf-wf-unknown>Not known — cited as a book</option>
-                {
-                  KIND_GROUPS.map((g) => (
-                    <optgroup label={g.label}>
-                      {g.types.map((t) => (
-                        <option value={t.id}>{t.label}</option>
-                      ))}
-                    </optgroup>
-                  ))
-                }
-              </select>
-            </label>
-            <div class="f">
-              <span class="f__k" id="lf-wf-people-k">Who made it</span>
-              <ol class="lf-wf-people" aria-labelledby="lf-wf-people-k" data-lf-wf-people></ol>
-              <button type="button" class="lf-wf-add" data-lf-wf-add-person>+ Add someone</button>
-              <span class="f__h">
-                “Given Family”, or “Family, Given” when the surname is more than one word. <em>One name</em> keeps a band
-                — or Marcus Aurelius — whole.
-              </span>
-            </div>
-            <div class="flex flex-col gap-3" data-lf-wf-fields></div>
-          </section>
-        </div>
-      </div>
-      {
-        /* A FOOTER, AS THE SONG SHEET HAS ONE (ADR 0032 names it the one
-          justified exception): one Cite commits two things — the citation and
-          the work's facts — so it belongs to the sheet, not the end of either. */
-      }
-      <footer class="border-base-300 flex shrink-0 items-center gap-2 border-t px-6 py-3">
-        <button type="button" class="btn btn-ghost btn-sm text-error normal-case" hidden data-lf-cite-remove
-          >Remove</button
-        >
-        <div class="ml-auto flex gap-2">
-          <button type="button" class="btn btn-ghost btn-sm normal-case" data-lf-cite-cancel>Cancel</button>
-          <button type="button" class="btn btn-primary btn-sm normal-case" data-lf-cite-apply>Cite</button>
-        </div>
-      </footer>
-    </div>
-  </dialog>
-  {
-    /* STEP 5 · a note, written in its own small editor — the register of a
-      quote's words (`mountMiniEditor`): bold, italic, and a citation; no
-      headings, no lists, and ONE paragraph, because a note in the line is a
-      sentence or a few (`^[…]` cannot cross a blank line). Enter is Done. */
-  }
-  <dialog id="lf-note-dialog" class="lf-dlg modal-dialog w-full max-w-lg" aria-labelledby="lf-note-h">
-    <div class="flex flex-col gap-3 p-6 font-sans">
-      <h2 id="lf-note-h" class="font-display text-xl" data-lf-note-h>Note</h2>
-      <div class="flex items-center gap-1" role="toolbar" aria-label="Formatting" data-lf-note-tools>
-        <button type="button" class="tt-btn font-bold" data-cmd="bold" aria-pressed="false" aria-label="Bold">B</button>
-        <button type="button" class="tt-btn italic" data-cmd="italic" aria-pressed="false" aria-label="Italic">I</button
-        >
-        <span class="bg-base-300 mx-1 h-5 w-px"></span>
-        <button type="button" class="tt-btn" data-lf-note-cite title="Cite a work  ( [@ )" aria-label="Cite a work">
-          <Icon name="ph:books" class="mx-auto size-4" />
-        </button>
-      </div>
-      <div class="lf-note-field" data-lf-note-editor></div>
-      <p class="text-whisper text-xs">Enter is Done · Shift+Enter breaks the line</p>
-      <div class="flex items-center justify-between">
-        <button type="button" class="btn btn-ghost btn-sm text-error normal-case" hidden data-lf-note-remove
-          >Remove</button
-        >
-        <div class="ml-auto flex gap-2">
-          <button type="button" class="btn btn-ghost btn-sm normal-case" data-lf-note-cancel>Cancel</button>
-          <button type="button" class="btn btn-primary btn-sm normal-case" data-lf-note-apply>Done</button>
-        </div>
-      </div>
-    </div>
-  </dialog>
   <script is:inline type="application/json" id="lf-data" set:html={data} />
 </AdminLayout>
 
@@ -663,255 +465,24 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
      the writing sheet's own rules (styles/writing-outline.css), which match
      this copy of its ids. */
 
-  /* ── Step 5 · notes and citations in the line (_long-form/editor-apparatus.ts) ──
-     A chip is quieter than a link and louder than text: sans, small, on a
-     faint wash — the writer must see at a glance that something sits there,
-     and a reader of the draft must still read the sentence through it. */
-  .lf .tiptap-doc {
-    counter-reset: lf-note;
-  }
-  .lf-chip {
-    display: inline-block;
-    max-width: 16em;
-    overflow: hidden;
-    vertical-align: -0.28em; /* an overflow box's baseline is its foot; this sets the words on the line's */
-    margin-inline: 0.12em;
-    padding: 0.02em 0.5em;
-    border-radius: 999px;
-    background: color-mix(in oklab, var(--color-primary) 11%, transparent);
-    font-family: var(--font-sans);
-    font-size: 0.7em;
-    line-height: 1.6;
-    color: var(--text-muted);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  /* ⚠ ProseMirror's own sheet gives every non-editable node
-     `white-space: normal` at (0,2,0) — which a chip is — and a note's first
-     words then wrapped to three lines of pill in the middle of a sentence. */
-  .lf .tiptap-doc .lf-chip {
-    white-space: nowrap;
-  }
-  /* A note's number is a counter, so it renumbers itself as notes move. */
-  .lf-chip--note {
-    counter-increment: lf-note;
-  }
-  .lf-chip--note::before {
-    content: counter(lf-note);
-    margin-inline-end: 0.45em;
-    font-weight: 600;
-    font-variant-numeric: lining-nums;
-    color: var(--color-primary);
-  }
-  .lf-chip--missing {
-    background: color-mix(in oklab, var(--color-warning) 16%, transparent);
-    color: var(--color-warning);
-  }
-  .lf-chip.ProseMirror-selectednode {
-    outline: 2px solid color-mix(in oklab, var(--color-primary) 70%, transparent);
-    outline-offset: 1px;
-  }
-
-  /* ── The citing sheet ─────────────────────────────────────────────────
-     The quote sheet's grammar (`.f`, `.f__k`, `.f__h`) — only what that
-     grammar has no word for is here. */
-  .lf-cs-preview {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    padding: 0.6rem 0.75rem;
-    border: 1px solid color-mix(in oklab, var(--color-base-300) 70%, transparent);
-    border-radius: var(--radius-field);
-    background: color-mix(in oklab, var(--color-base-200) 40%, transparent);
-    font-size: 0.875rem;
-  }
-  .lf-cs-row {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-  }
-  .lf-cs-row-k {
-    flex-shrink: 0;
-    width: 5.5rem;
-    font-size: 0.75rem;
-    color: var(--text-whisper);
-  }
-  .lf-cs-row-v {
-    min-width: 0;
-    flex: 1;
-    font-family: var(--font-serif);
-    color: color-mix(in oklab, var(--color-base-content) 85%, transparent);
-    overflow-wrap: anywhere;
-  }
-  .lf-cs-missing {
-    font-size: 0.75rem;
-    color: var(--color-warning);
-  }
-  .lf-cs-missing:empty {
-    display: none;
-  }
-  .lf-cs-work {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--color-base-300);
-  }
-  .lf-cs-work[hidden] {
-    display: none;
-  }
-  .lf-wf-people {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .lf-wf-person {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-  }
-  .lf-cs .lf-wf-person select {
-    width: 8.5rem;
-    flex-shrink: 0;
-  }
-  .lf-wf-person entity-combo {
-    flex: 1;
-    min-width: 0;
-  }
-  .lf-wf-one {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: 0.3rem;
-    font-size: 0.75rem;
-    color: var(--text-muted);
-  }
-  .lf-wf-add {
-    align-self: flex-start;
-    margin-top: 0.4rem;
-    font-size: 0.8rem;
-    color: var(--color-primary);
-  }
-  .lf-wf-bad {
-    margin-top: 0.25rem;
-    font-size: 0.75rem;
-    color: var(--color-error);
-  }
-
-  /* ── Sources, in the rail ──────────────────────────────────────────────── */
-  .lf-rail[data-mode='find'] .lf-sources {
-    display: none;
-  }
-  .lf-sources {
-    margin-top: 1.25rem;
-    padding: 0.75rem 0.25rem 0 0.5rem;
-    border-top: 1px solid var(--color-base-300);
-  }
-  .lf-sources-h {
-    display: flex;
-    justify-content: space-between;
-    font-size: 0.68rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-whisper);
-  }
-  .lf-sources-list {
-    margin: 0.4rem 0 0;
-    padding: 0;
-    list-style: none;
-  }
-  .lf-src {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-  }
-  .lf-src-go {
-    display: flex;
-    flex: 1;
-    min-width: 0;
-    flex-direction: column;
-    padding: 0.3rem 0;
-    text-align: left;
-  }
-  .lf-src-title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-family: var(--font-serif);
-    font-style: italic;
-    font-size: 0.85rem;
-  }
-  .lf-src-go:hover .lf-src-title {
-    text-decoration: underline;
-    text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
-    text-underline-offset: 3px;
-  }
-  .lf-src-by {
-    font-size: 0.7rem;
-    color: var(--text-faint);
-  }
-  .lf-src--missing .lf-src-title {
-    font-family: var(--font-mono);
-    font-style: normal;
-    color: var(--color-warning);
-  }
-  .lf-src-facts {
-    flex-shrink: 0;
-    font-size: 0.7rem;
-    color: var(--text-faint);
-  }
-  .lf-src-facts:hover {
-    color: var(--color-base-content);
-  }
-  .lf-src-facts[data-lacking] {
-    color: var(--color-warning);
-  }
-  .lf-note-field {
-    min-height: 5.5rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--color-base-300);
-    border-radius: var(--radius-field);
-  }
+  /* Step 5 · notes and citations: the chips are the shipped ones, styled by
+     styles/editor-apparatus.css (imported above). */
 </style>
 
 <script>
   import type { Editor } from '@tiptap/core';
-  import { closeToEditor, mountMiniEditor, mountRichEditor, type RichEditorHandle } from '../../../scripts/rich-editor';
-  import { apparatusNodes, citationsIn, redrawChips } from '../../../scripts/editor-apparatus';
-  // ⚠ `work-types`, never `apparatus`: that one is the server's, and would
-  // bring the citation engine into this page.
-  import {
-    WORK_TYPES,
-    chipName,
-    creatorsLine,
-    creatorsOf,
-    dateText,
-    missingFacts,
-    nameText,
-    parseDate,
-    parseName,
-    looksLikeOneName,
-    typeOf,
-    workType,
-    type CslItem,
-    type CslRole,
-    type LibraryWork,
-  } from '../../../lib/work-types';
-  import { withTabWorks } from '../../lab/_long-form/tab-works';
-  import { closeWithExit, openDialog } from '../../../scripts/dialog-close';
+  import { mountRichEditor } from '../../../scripts/rich-editor';
+  import { apparatusNodes } from '../../../scripts/editor-apparatus';
+  import type { LibraryWork } from '../../../lib/work-types';
   import { confirmDialog } from '../../../scripts/confirm-dialog';
-  import { confirmDiscard, dirtyTracker, wireSheetDismiss } from '../../../scripts/sheet-dismiss';
+  import { closeWithExit, openDialog } from '../../../scripts/dialog-close';
   import { onPage } from '../../../scripts/page';
   import { countWords, minutesForWords } from '../../../lib/reading';
   import { MIN_SEARCH } from '../../../lib/search-highlight';
   import { freshState, join, reshaped, split, textOf, topLevel, type Part } from '../../../scripts/editor-chapters';
   import { serializeFragment } from '../../../scripts/editor-markdown';
   import { undoDepth } from '@tiptap/pm/history';
-  import { NodeSelection, TextSelection } from '@tiptap/pm/state';
+  import { TextSelection } from '@tiptap/pm/state';
   import {
     blockMove,
     focusAt,
@@ -969,8 +540,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       title: string;
       body: string;
       works: LibraryWork[];
-      /** The Library's people, by name — "Who made it" offers them. */
-      authors: string[];
     };
 
     const $ = <T extends Element>(sel: string) => d.querySelector<T>(sel)!;
@@ -1026,46 +595,20 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
     const chapterMoves: { was: Part[]; part: Part; depth: number }[] = [];
 
     /*
-      Step 5: the Library by citation key — the stored works with this tab's
-      laid over them. A work made or corrected in the citing sheet lives in
-      the TAB (`sessionStorage`) until the piece ships (Michael, 2026-12-06):
-      it survives a reload and a change of piece, and "Read it ↗" sends it
-      along; nothing is written to the Library.
-      ⚠ ONE MAP, REFILLED IN PLACE: both editors' chips hold it.
+      Step 5 · notes and citations SHIPPED (ADR 0048; plan 47 · C4): they are
+      written in the writing sheet now, whose citing sheet saves a work to the
+      Library — which this bench must never do. So here a note or a citation
+      is a chip, as there, naming its work from the Library the page read;
+      and `^[` / `[@` stay what was typed, with a word on where they are
+      written. The bench's own citing sheet, note dialog and Sources went.
     */
-    const TAB_WORKS = 'lf-tab-works:v1';
-    const tabWorks = new Map<string, LibraryWork>();
-    try {
-      for (const w of withTabWorks([], sessionStorage.getItem(TAB_WORKS))) tabWorks.set(w.key, w);
-    } catch {
-      // No storage (a private window's quota): the tab's works last until the page goes.
-    }
-    function keepTabWorks() {
-      try {
-        sessionStorage.setItem(TAB_WORKS, JSON.stringify([...tabWorks.values()]));
-      } catch {
-        // As above — kept in memory only.
-      }
-    }
-    const worksByKey = new Map<string, LibraryWork>();
-    let works: LibraryWork[] = [];
-    function mergeWorks() {
-      works = withTabWorks(data.works, [...tabWorks.values()]).sort((a, b) =>
-        (a.item.title ?? a.key).localeCompare(b.item.title ?? b.key, undefined, { sensitivity: 'base' }),
-      );
-      worksByKey.clear();
-      for (const w of works) worksByKey.set(w.key, w);
-    }
-    mergeWorks();
-    const andList = (xs: string[]) =>
-      xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : (xs[0] ?? '');
-    // The openers, and the rail's Sources — assigned by `apparatusWiring` once
-    // the editor exists; the nodes call them through these names, so they are
-    // `let` rather than hoisted functions.
-    let openCite: (ed: Editor, pos: number | null) => void = () => {};
-    let openNote: (pos: number | null) => void = () => {};
-    let openFacts: (key: string) => void = () => {};
-    let drawSources: () => void = () => {};
+    const worksByKey = new Map(data.works.map((w) => [w.key, w]));
+    const writtenElsewhere = (typed: string) => () => {
+      // The rule took the two characters; give them back — as a TEXT node: a
+      // string is parsed as content, and `^[` alone became a paragraph.
+      editor.commands.insertContent({ type: 'text', text: typed });
+      status.textContent = 'Lab · notes and citations are written in the writing sheet';
+    };
 
     const handle = mountRichEditor({
       editorEl: $<HTMLElement>('#ws-editor'),
@@ -1074,9 +617,9 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       // Step 5: `^[…]` and `[@…]` as chips (see the apparatus block below).
       extensions: apparatusNodes({
         works: worksByKey,
-        onEdit: (kind, pos) => (kind === 'note' ? openNote(pos) : openCite(editor, pos)),
-        onCite: () => openCite(editor, null),
-        onNote: () => openNote(null),
+        onEdit: () => (status.textContent = 'Lab · notes and citations are written in the writing sheet'),
+        onCite: writtenElsewhere('[@'),
+        onNote: writtenElsewhere('^['),
       }),
       content: data.body,
       placeholder: 'Start writing…',
@@ -1094,746 +637,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
       clearMatches();
       editor.destroy();
     });
-
-    // ── Step 5 · notes and citations (`_long-form/editor-apparatus.ts`) ─────
-    //
-    // ⚠ NOTHING HERE WRITES ANYWHERE BUT THE EDITOR. The Library came in with
-    // the page (one `select`); a citation is a key in the text. No action is
-    // imported, and the e2e spec counts `/_actions/` requests to hold it.
-    function apparatusWiring() {
-      const citeDlg = document.getElementById('lf-cite-dialog') as HTMLDialogElement;
-      const noteDlg = document.getElementById('lf-note-dialog') as HTMLDialogElement;
-      const at = <T extends Element>(sel: string) => citeDlg.querySelector<T>(sel)!;
-      type Combo = HTMLElement & {
-        setValue(id?: string | null, name?: string | null): void;
-        clear(): void;
-        getId(): string;
-        getName(): string;
-        setOptions(list: { id: string; name: string; detail?: string }[]): void;
-      };
-      const workCombo = at<Combo>('#lf-cite-work');
-      const citationPart = at<HTMLElement>('[data-lf-cs-citation]');
-      const loc = at<HTMLInputElement>('[data-lf-cite-loc]');
-      const readsK = at<HTMLElement>('[data-lf-cite-reads-k]');
-      const reads = at<HTMLElement>('[data-lf-cite-reads]');
-      const entry = at<HTMLElement>('[data-lf-cite-entry]');
-      const missing = at<HTMLElement>('[data-lf-cite-missing]');
-      const workPart = at<HTMLElement>('[data-lf-cs-work]');
-      const kindSel = at<HTMLSelectElement>('[data-lf-wf-kind]');
-      const unknownOpt = at<HTMLOptionElement>('[data-lf-wf-unknown]');
-      const people = at<HTMLOListElement>('[data-lf-wf-people]');
-      const fieldsBox = at<HTMLElement>('[data-lf-wf-fields]');
-      const apply = at<HTMLButtonElement>('[data-lf-cite-apply]');
-      const remove = at<HTMLButtonElement>('[data-lf-cite-remove]');
-      const title = at<HTMLElement>('#lf-cite-h');
-      const noteApply = noteDlg.querySelector<HTMLButtonElement>('[data-lf-note-apply]')!;
-      const noteRemove = noteDlg.querySelector<HTMLButtonElement>('[data-lf-note-remove]')!;
-
-      // Leave a sheet and give the caret back once it has shut — the shared
-      // fix (`closeToEditor`), found here: the picker's first version focused
-      // the editor at once, and every word after the first citation went into
-      // the picker's search, reopened by a space on the Cite button.
-      const leaveTo = (dlg: HTMLDialogElement, ed: Editor) => closeToEditor(dlg, ed);
-
-      /**
-       * Which editor the sheet answers to, and the chip it is changing (pos
-       * null: a new one at the caret). Null when the sheet was opened only to
-       * correct a work's facts (from Sources): no citation, just the work.
-       */
-      let citeFor: { ed: Editor; pos: number | null } | null = null;
-      /** The note being written, while its dialog is open (null: a new one). */
-      let notePos: number | null = null;
-
-      // ── What the piece cites ──
-      /** Every citation in the piece, in reading order — the chapter view's other chapters too. */
-      function allCitations(): { key: string; pos: number; part: number }[] {
-        if (view !== 'chapter') return citationsIn(editor.state.doc).map((c) => ({ ...c, part: -1 }));
-        return parts.flatMap((p, k) =>
-          citationsIn(k === active ? editor.state.doc : p.doc).map((c) => ({ ...c, part: k })),
-        );
-      }
-      const citeCounts = () => {
-        const counts = new Map<string, number>();
-        for (const c of allCitations()) counts.set(c.key, (counts.get(c.key) ?? 0) + 1);
-        return counts;
-      };
-      /** Is `key` cited before the place this citation goes? Then it reads as a short note. */
-      function citedBefore(key: string): boolean {
-        const there =
-          citeFor?.ed === editor
-            ? (citeFor.pos ?? editor.state.selection.from)
-            : (notePos ?? editor.state.selection.from);
-        const part = view === 'chapter' ? active : -1;
-        return allCitations().some((c) => c.key === key && (c.part < part || (c.part === part && c.pos < there)));
-      }
-
-      // ── How it reads: the house style, applied on the server (`/lab/cite-preview`) ──
-      async function readsAs(item: CslItem, where: string): Promise<{ first: string; again: string; entry: string }> {
-        const r = await fetch('/lab/cite-preview', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ item, where }),
-        });
-        if (!r.ok) throw new Error(String(r.status));
-        return r.json();
-      }
-      /** Run `job` after a pause in typing; a later call cancels it, and a stale answer is dropped. */
-      function debounced<T>(ms: number, job: () => Promise<T>, done: (v: T | null) => void) {
-        let timer = 0;
-        let seq = 0;
-        return () => {
-          clearTimeout(timer);
-          const mine = ++seq;
-          timer = window.setTimeout(async () => {
-            let v: T | null = null;
-            try {
-              v = await job();
-            } catch {
-              v = null;
-            }
-            if (mine === seq) done(v);
-          }, ms);
-        };
-      }
-
-      // ── The work: the facts every citation of it reads from ──
-      interface Draft {
-        typeId: string;
-        typed: boolean;
-        people: { role: CslRole; text: string; one: boolean }[];
-        /** Every fact typed, by CSL field — kept across a change of kind, so changing back loses nothing. */
-        facts: Record<string, string>;
-      }
-      /** The work as the sheet holds it: its key (null for a new one), what it was, and the draft. */
-      let work: { key: string | null; was: string; draft: Draft } | null = null;
-
-      const draftOf = (w: LibraryWork | null, newTitle = ''): Draft => {
-        const t = w ? typeOf(w.item) : workType('book');
-        const facts: Record<string, string> = {};
-        if (w) {
-          for (const f of WORK_TYPES.flatMap((x) => x.fields)) {
-            const v = w.item[f.key];
-            if (v) facts[f.key] = f.date ? dateText(v as CslItem['issued']) : String(v);
-          }
-        } else facts.title = newTitle;
-        const ps = w ? creatorsOf(w.item).map((c) => ({ role: c.role, ...nameText(c.name) })) : [];
-        return {
-          typeId: t.id,
-          // A new work's kind is CHOSEN, never assumed: it decides the shape
-          // of the citation, and a film filed as a book cites as a book.
-          typed: w?.typed ?? false,
-          people: ps.length ? ps : [{ role: t.roles[0].role, text: '', one: false }],
-          facts,
-        };
-      };
-      /** The draft as a work — what the preview reads and what Cite keeps. */
-      function draftWork(key: string): LibraryWork {
-        const d = work!.draft;
-        const t = workType(d.typeId);
-        const item: CslItem = { id: key, type: t.csl };
-        if (t.genre) item.genre = t.genre;
-        if (t.medium) item.medium = t.medium;
-        const facts = item as unknown as Record<string, unknown>;
-        for (const f of t.fields) {
-          const v = (d.facts[f.key] ?? '').trim();
-          if (!v) continue;
-          if (f.date) {
-            const date = parseDate(v);
-            if (date) item.issued = date;
-          } else facts[f.key] = v;
-        }
-        for (const p of d.people) {
-          const n = parseName(p.text, p.one);
-          if (n) (item[p.role] ??= []).push(n);
-        }
-        return { key, item, typed: d.typed, origin: 'tab' };
-      }
-      const sig = (w: LibraryWork) => JSON.stringify([w.item, w.typed]);
-
-      /** Load `w` (or a new work titled `newTitle`, or nothing) into the work's half of the sheet. */
-      function loadWork(w: LibraryWork | null, newTitle?: string) {
-        if (!w && newTitle == null) {
-          work = null;
-          workPart.hidden = true;
-          drawPreview();
-          return;
-        }
-        work = { key: w?.key ?? null, was: '', draft: draftOf(w, newTitle) };
-        work.was = sig(draftWork(work.key ?? 'new'));
-        kindSel.value = work.draft.typed ? work.draft.typeId : '';
-        unknownOpt.hidden = work.draft.typed;
-        workPart.hidden = false;
-        drawPeople();
-        drawFields();
-        drawPreview();
-      }
-
-      function drawPeople() {
-        const d = work!.draft;
-        const t = workType(d.typeId);
-        people.replaceChildren(
-          ...d.people.map((p, i) => {
-            const li = document.createElement('li');
-            li.className = 'lf-wf-person';
-            li.dataset.i = String(i);
-            const role = document.createElement('select');
-            role.setAttribute('aria-label', 'Role');
-            role.dataset.wf = 'role';
-            for (const r of t.roles) role.add(new Option(r.label, r.role, false, r.role === p.role));
-            // The quote sheet's Who: a person the Library knows, or "＋ Add".
-            const name = document.createElement('entity-combo') as Combo;
-            name.className = 'entity-combo';
-            name.dataset.name = `lf-person-${i}`;
-            name.dataset.idName = `lf-person-${i}-id`;
-            name.dataset.noun = 'person';
-            name.dataset.label = 'Name';
-            name.dataset.placeholder = 'Given Family';
-            name.dataset.options = JSON.stringify(data.authors.map((a) => ({ id: a, name: a })));
-            const one = document.createElement('label');
-            one.className = 'lf-wf-one';
-            one.title = 'One name, never split or inverted — a band, a mononym';
-            const box = document.createElement('input');
-            box.type = 'checkbox';
-            box.className = 'checkbox checkbox-xs';
-            box.checked = p.one;
-            box.dataset.wf = 'one';
-            one.append(box, 'One name');
-            const x = document.createElement('button');
-            x.type = 'button';
-            x.className = 'btn btn-ghost btn-xs btn-square';
-            x.setAttribute('aria-label', 'Remove this person');
-            x.textContent = '✕';
-            x.dataset.wf = 'remove';
-            li.append(role, name, one, x);
-            return li;
-          }),
-        );
-        // A combo builds itself on being connected, so it takes its name after.
-        people.querySelectorAll<Combo>('entity-combo').forEach((c, i) => c.setValue('', d.people[i].text));
-      }
-
-      function drawFields() {
-        const d = work!.draft;
-        fieldsBox.replaceChildren();
-        for (const f of workType(d.typeId).fields) {
-          const label = document.createElement('label');
-          label.className = 'f';
-          const k = document.createElement('span');
-          k.className = 'f__k';
-          k.textContent = f.label;
-          const input = document.createElement('input');
-          input.autocomplete = 'off';
-          input.dataset.field = String(f.key);
-          input.value = d.facts[f.key] ?? '';
-          if (f.placeholder) input.placeholder = f.placeholder;
-          if (f.date) input.inputMode = 'numeric';
-          label.append(k, input);
-          if (f.date) {
-            const bad = document.createElement('span');
-            bad.className = 'lf-wf-bad';
-            bad.id = `lf-wf-bad-${String(f.key)}`;
-            bad.hidden = true;
-            bad.textContent = 'A year — or year-month-day, “2016-03-04”.';
-            input.setAttribute('aria-describedby', bad.id);
-            label.append(bad);
-          }
-          fieldsBox.append(label);
-        }
-      }
-
-      /** A date field that is not a date says so — on leaving it, not on every key. */
-      function checkDate(el: HTMLInputElement): boolean {
-        const bad = el.parentElement?.querySelector<HTMLElement>('.lf-wf-bad');
-        if (!bad) return true;
-        const ok = !el.value.trim() || !!parseDate(el.value);
-        bad.hidden = ok;
-        if (ok) el.removeAttribute('aria-invalid');
-        else el.setAttribute('aria-invalid', 'true');
-        return ok;
-      }
-
-      // ── The preview, and what is missing ──
-      const previewSoon = debounced(
-        150,
-        () => (work ? readsAs(draftWork(work.key ?? 'new').item, loc.value) : Promise.resolve(null)),
-        (p) => {
-          if (!work) return;
-          if (!p) {
-            reads.textContent = 'The preview could not be made.';
-            entry.textContent = '';
-            return;
-          }
-          const again = !!work.key && !!citeFor && citedBefore(work.key);
-          readsK.textContent = again ? 'Reads as, again' : 'Reads as';
-          // The style's HTML (`<i>` for titles), made by citeproc from the
-          // work's facts with its text escaped.
-          reads.innerHTML = again ? p.again : p.first;
-          entry.innerHTML = p.entry;
-        },
-      );
-      function drawPreview() {
-        if (!work) {
-          readsK.textContent = 'Reads as';
-          reads.textContent = 'Pick a work — or type a new one and add it.';
-          entry.textContent = '';
-          missing.textContent = '';
-          return;
-        }
-        const m = missingFacts(draftWork(work.key ?? 'new'));
-        if (!work.draft.facts.title?.trim()) m.unshift('a title');
-        missing.textContent = m.length ? `A full citation still needs ${andList([...new Set(m)])}.` : '';
-        loc.placeholder = typeOf(draftWork('new').item).where.placeholder;
-        previewSoon();
-      }
-
-      // ── Wiring the work's fields ──
-      kindSel.addEventListener('change', () => {
-        const d = work!.draft;
-        // THE MAIN MAKER FOLLOWS THE KIND: a book's author is a film's
-        // director, a song's artist, a podcast's host. (Found in round two: a
-        // new work starts as a book, so a name typed after choosing Film was
-        // filed as its writer — and cited without "directed by".)
-        const was = workType(d.typeId).roles[0].role;
-        const now = workType(kindSel.value).roles[0].role;
-        const t = workType(kindSel.value);
-        for (const p of d.people) {
-          if (p.role === was) p.role = now;
-          else if (!t.roles.some((r) => r.role === p.role)) p.role = now;
-        }
-        d.typeId = kindSel.value;
-        d.typed = true;
-        unknownOpt.hidden = true;
-        drawPeople();
-        drawFields();
-        drawPreview();
-      });
-      people.addEventListener('change', (e) => {
-        const el = e.target as HTMLInputElement | HTMLSelectElement;
-        const p = work?.draft.people[Number(el.closest<HTMLElement>('[data-i]')?.dataset.i)];
-        if (!p) return;
-        if (el.dataset.wf === 'role') p.role = el.value as CslRole;
-        else if (el.dataset.wf === 'one') p.one = (el as HTMLInputElement).checked;
-        drawPreview();
-      });
-      // ⚠ A NAME TYPED AND NOT PICKED ANNOUNCES NOTHING. The combo takes typed
-      // text as its value at once (a create-by-name) and fires `combo:change`
-      // only for a pick or a clear — so a new person typed and tabbed past was
-      // never seen (found in the browser: the chip named the title, not the
-      // director). The quote sheet reads names at save; this reads them as typed.
-      people.addEventListener('input', (e) => {
-        const combo = (e.target as HTMLElement).closest<Combo>('entity-combo');
-        const p = combo && work?.draft.people[Number(combo.closest<HTMLElement>('[data-i]')?.dataset.i)];
-        if (!combo || !p) return;
-        p.text = combo.getName();
-        drawPreview();
-      });
-      people.addEventListener('combo:change', (e) => {
-        const combo = e.target as Combo;
-        const li = combo.closest<HTMLElement>('[data-i]')!;
-        const p = work?.draft.people[Number(li.dataset.i)];
-        if (!p) return;
-        p.text = combo.getName();
-        // A person the Library knows arrives with the one-name guess the
-        // Library's own works get; a tick corrects it.
-        if (combo.getId()) {
-          p.one = looksLikeOneName(p.text);
-          li.querySelector<HTMLInputElement>('[data-wf="one"]')!.checked = p.one;
-        }
-        drawPreview();
-      });
-      people.addEventListener('click', (e) => {
-        const x = (e.target as HTMLElement).closest<HTMLElement>('[data-wf="remove"]');
-        if (!x || !work) return;
-        const d = work.draft;
-        const i = Number(x.closest<HTMLElement>('[data-i]')!.dataset.i);
-        d.people.splice(i, 1);
-        if (!d.people.length) d.people.push({ role: workType(d.typeId).roles[0].role, text: '', one: false });
-        drawPeople();
-        drawPreview();
-        people.querySelectorAll<HTMLInputElement>('.entity-combo__field')[Math.max(0, i - 1)]?.focus();
-      });
-      at('[data-lf-wf-add-person]').addEventListener('click', () => {
-        const d = work!.draft;
-        const t = workType(d.typeId);
-        // The next role along: a book's second person is more often its translator than a second author.
-        const used = new Set(d.people.map((p) => p.role));
-        d.people.push({ role: t.roles.find((r) => !used.has(r.role))?.role ?? t.roles[0].role, text: '', one: false });
-        drawPeople();
-        people
-          .querySelectorAll<HTMLInputElement>('.entity-combo__field')
-          .item(d.people.length - 1)
-          ?.focus();
-      });
-      fieldsBox.addEventListener('input', (e) => {
-        const el = e.target as HTMLInputElement;
-        if (!el.dataset.field || !work) return;
-        work.draft.facts[el.dataset.field] = el.value;
-        if (el.getAttribute('aria-invalid')) checkDate(el);
-        drawPreview();
-      });
-      fieldsBox.addEventListener('focusout', (e) => checkDate(e.target as HTMLInputElement));
-
-      // ── The citation's half ──
-      /** The works, for "From what": the ones this piece cites first, in the order it first cites them. */
-      function workOptions() {
-        const counts = citeCounts();
-        const opt = (w: LibraryWork) => {
-          const n = counts.get(w.key);
-          const detail = [
-            creatorsLine(w.item) || 'no one named',
-            w.typed ? typeOf(w.item).label : 'kind not known',
-            n ? (n === 1 ? 'cited once here' : `cited ${n}× here`) : '',
-            w.origin === 'tab' ? 'this tab' : '',
-          ];
-          return { id: w.key, name: w.item.title || w.key, detail: detail.filter(Boolean).join(' · ') };
-        };
-        const cited = [...counts.keys()].flatMap((k) => works.filter((w) => w.key === k));
-        return [...cited, ...works.filter((w) => !counts.has(w.key))].map(opt);
-      }
-      workCombo.addEventListener('combo:change', () => {
-        const key = workCombo.getId();
-        const name = workCombo.getName().trim();
-        const w = key ? (worksByKey.get(key) ?? null) : null;
-        if (w) loadWork(w);
-        else if (name) loadWork(null, name);
-        else loadWork(null);
-        // Picked by Enter or a click: on to the next question — "where in it"
-        // for a work that exists, "what it is" for a new one.
-        if (document.activeElement === workCombo.querySelector('input') && name) {
-          (w ? loc : kindSel).focus();
-        }
-      });
-      loc.addEventListener('input', drawPreview);
-      loc.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          commit();
-        }
-      });
-      // Enter in any box of the work's half cites, as in any form; not on a select or a tick.
-      workPart.addEventListener('keydown', (e) => {
-        const el = e.target as HTMLElement;
-        if (e.key !== 'Enter' || e.isComposing || !(el instanceof HTMLInputElement)) return;
-        if (el.type === 'checkbox' || el.closest('entity-combo')) return;
-        e.preventDefault();
-        commit();
-      });
-
-      /** A citation key from a title: "Arrival" → `arrival`, made unique. */
-      function newKey(t: string): string {
-        const base =
-          t
-            .normalize('NFKD')
-            .replace(/[̀-ͯ]/g, '')
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-+|-+$/g, '')
-            .slice(0, 48)
-            .replace(/-+$/, '') || 'work';
-        let key = base;
-        for (let n = 2; worksByKey.has(key); n++) key = `${base}-${n}`;
-        return key;
-      }
-
-      /** Cite (or Save, from Sources): keep the work's facts in the tab if they changed, then the citation. */
-      function commit() {
-        if (!work) {
-          workCombo.querySelector<HTMLInputElement>('input')?.focus();
-          return;
-        }
-        const dates = [...fieldsBox.querySelectorAll<HTMLInputElement>('input')].filter((el) => !checkDate(el));
-        if (dates.length) return dates[0].focus();
-        const titleField = fieldsBox.querySelector<HTMLInputElement>('[data-field="title"]');
-        if (!work.draft.facts.title?.trim()) {
-          titleField?.setAttribute('aria-invalid', 'true');
-          return titleField?.focus();
-        }
-        const key = work.key ?? newKey(work.draft.facts.title);
-        const w = draftWork(key);
-        if (!work.key || sig(draftWork(work.key)) !== work.was) {
-          tabWorks.set(key, w);
-          keepTabWorks();
-          mergeWorks();
-          redrawAllChips();
-          schedule(); // Sources
-        }
-        dirt.reset();
-        if (!citeFor) return leaveTo(citeDlg, editor);
-        const { ed, pos } = citeFor;
-        const attrs = { key, locator: loc.value.trim() };
-        if (pos == null) ed.chain().insertContent({ type: 'citation', attrs }).run();
-        else ed.chain().setNodeSelection(pos).updateAttributes('citation', attrs).run();
-        leaveTo(citeDlg, ed);
-      }
-      apply.addEventListener('click', commit);
-      remove.addEventListener('click', () => {
-        if (!citeFor || citeFor.pos == null) return;
-        const { ed, pos } = citeFor;
-        ed.chain().setNodeSelection(pos).deleteSelection().run();
-        dirt.reset();
-        leaveTo(citeDlg, ed);
-      });
-
-      // ── The three ways out (ADR 0032): a typed work is something to lose ──
-      const dirt = dirtyTracker(citeDlg);
-      const leave = async () => {
-        if (dirt.get() && !(await confirmDiscard('This citation'))) return;
-        dirt.reset();
-        leaveTo(citeDlg, citeFor?.ed ?? editor);
-      };
-      wireSheetDismiss(citeDlg, () => void leave());
-      at('[data-lf-cite-cancel]').addEventListener('click', () => void leave());
-
-      openCite = (ed, pos) => {
-        citeFor = { ed, pos };
-        const node = pos == null ? null : ed.state.doc.nodeAt(pos);
-        const attrs = (node?.type.name === 'citation' ? node.attrs : null) as { key: string; locator: string } | null;
-        citationPart.hidden = false;
-        title.textContent = attrs ? 'Change the citation' : 'Cite a work';
-        apply.textContent = attrs ? 'Update' : 'Cite';
-        remove.hidden = !attrs;
-        workCombo.setOptions(workOptions());
-        const w = attrs ? (worksByKey.get(attrs.key) ?? null) : null;
-        if (w) workCombo.setValue(w.key, w.item.title || w.key);
-        else workCombo.clear();
-        loc.value = attrs?.locator ?? '';
-        loadWork(w);
-        dirt.reset();
-        openDialog(citeDlg);
-        (w ? loc : workCombo.querySelector<HTMLInputElement>('input'))?.focus();
-      };
-
-      /** Open a work's facts from Sources: no citation, just the work — the caret on its first gap. */
-      openFacts = (key) => {
-        const w = worksByKey.get(key);
-        if (!w) return;
-        citeFor = null;
-        citationPart.hidden = true;
-        title.textContent = `The facts of “${(w.item.title || w.key).split(/:\s/)[0]}”`;
-        apply.textContent = 'Save';
-        remove.hidden = true;
-        loc.value = '';
-        loadWork(w);
-        dirt.reset();
-        openDialog(citeDlg);
-        firstGap()?.focus();
-      };
-      /** The first thing a full citation still needs: the kind, then the first missing fact, else the title. */
-      function firstGap(): HTMLElement | null {
-        const d = work!.draft;
-        if (!d.typed) return kindSel;
-        for (const need of workType(d.typeId).needs) {
-          if (need === 'creator') {
-            if (!d.people.some((p) => p.text.trim())) return people.querySelector('.entity-combo__field');
-          } else if (!d.facts[need]?.trim()) return fieldsBox.querySelector(`[data-field="${need}"]`);
-        }
-        return fieldsBox.querySelector('input');
-      }
-
-      // ── Sources, in the rail ──
-      const srcBox = $<HTMLElement>('[data-lf-sources]');
-      const srcList = $<HTMLUListElement>('[data-lf-sources-list]');
-      const srcN = $<HTMLElement>('[data-lf-sources-n]');
-      let srcDrawn = '';
-      drawSources = () => {
-        const counts = new Map<string, number>();
-        for (const c of allCitations()) counts.set(c.key, (counts.get(c.key) ?? 0) + 1);
-        const rows = [...counts].map(([key, n]) => ({ key, n, w: worksByKey.get(key) }));
-        // Redrawn only when what it says has changed — this runs on every keystroke's refresh.
-        const sig = JSON.stringify(rows.map((r) => [r.key, r.n, r.w ? missingFacts(r.w) : 0, r.w?.item.title]));
-        if (sig === srcDrawn) return;
-        srcDrawn = sig;
-        srcBox.hidden = !rows.length;
-        srcN.textContent = rows.length ? String(rows.length) : '';
-        srcList.replaceChildren(
-          ...rows.map(({ key, n, w }) => {
-            const li = document.createElement('li');
-            li.className = `lf-src${w ? '' : ' lf-src--missing'}`;
-            const go = document.createElement('button');
-            go.type = 'button';
-            go.className = 'lf-src-go';
-            go.dataset.srcGo = key;
-            go.title = 'Go to its next citation';
-            const title = document.createElement('span');
-            title.className = 'lf-src-title';
-            title.textContent = w ? w.item.title || key : `@${key}?`;
-            const by = document.createElement('span');
-            by.className = 'lf-src-by';
-            by.textContent = [
-              w ? chipName(w.item) : 'No work has this key',
-              n === 1 ? 'cited once' : `cited ${n} times`,
-            ].join(' · ');
-            go.append(title, by);
-            li.append(go);
-            if (w) {
-              const lacks = missingFacts(w);
-              const facts = document.createElement('button');
-              facts.type = 'button';
-              facts.className = 'lf-src-facts';
-              facts.dataset.srcFacts = key;
-              facts.toggleAttribute('data-lacking', lacks.length > 0);
-              facts.textContent = lacks.length ? `${lacks.length} missing` : 'Facts';
-              facts.title = lacks.length ? `Missing: ${lacks.join(', ')} — fill them in` : 'Its facts';
-              li.append(facts);
-            }
-            return li;
-          }),
-        );
-      };
-      srcList.addEventListener('click', (e) => {
-        const t = e.target as HTMLElement;
-        const facts = t.closest<HTMLElement>('[data-src-facts]');
-        if (facts) return openFacts(facts.dataset.srcFacts!);
-        const go = t.closest<HTMLElement>('[data-src-go]');
-        if (go) goToCitation(go.dataset.srcGo!);
-      });
-      /** The next citation of `key` after the caret, wrapping — into another chapter if that is where it is. */
-      function goToCitation(key: string) {
-        const of = () => allCitations().filter((c) => c.key === key);
-        const part = view === 'chapter' ? active : -1;
-        const from = editor.state.selection.from;
-        let next = of().find((c) => c.part > part || (c.part === part && c.pos > from)) ?? of()[0];
-        if (!next) return;
-        if (next.part !== part && !turnTo(next.part)) {
-          // The book was cut again on the way: find it in the new arrangement.
-          next = of().find((c) => c.part === active) ?? next;
-        }
-        if (view === 'chapter' && next.part !== active) return;
-        if (inFocus && !inRange(next.pos)) focusOn(focusAt(ownOutline(), next.pos, focusLevel));
-        editor.chain().setNodeSelection(next.pos).run();
-        editor.view.focus();
-        (editor.view.nodeDOM(next.pos) as HTMLElement | null)?.scrollIntoView({ block: 'center' });
-      }
-
-      // ── The note's own editor, mounted once, on first use ──
-      let noteHandle: RichEditorHandle | null = null;
-      /** Both editors' chips, from the works as they now stand. */
-      function redrawAllChips() {
-        redrawChips(editor.view, worksByKey);
-        if (noteHandle) redrawChips(noteHandle.editor.view, worksByKey);
-      }
-      const noteField = noteDlg.querySelector<HTMLElement>('[data-lf-note-editor]')!;
-      const noteEditor = () => {
-        if (noteHandle) return noteHandle.editor;
-        noteHandle = mountMiniEditor({
-          editorEl: noteField,
-          toolbarRoot: noteDlg.querySelector<HTMLElement>('[data-lf-note-tools]')!,
-          placeholder: 'The aside…',
-          ariaLabel: 'Note',
-          docClass: 'f-prose',
-          // ⚠ `breaks: false`, AS THE PAGE READS A NOTE: `apparatus.ts`
-          // renders its Markdown with the shipped renderer's defaults.
-          breaks: false,
-          extensions: apparatusNodes(
-            {
-              works: worksByKey,
-              onEdit: (_kind, pos) => openCite(noteHandle!.editor, pos),
-              onCite: () => openCite(noteHandle!.editor, null),
-              onNote: () => {},
-            },
-            false,
-          ),
-        });
-        const ed = noteHandle.editor;
-        page.cleanup(() => ed.destroy());
-        // ENTER IS DONE — caught before ProseMirror sees it (capture, on the
-        // host), because a second paragraph would end the note: `^[…]` never
-        // crosses a blank line. Shift+Enter is a line break inside it. A
-        // selected citation chip keeps Enter, which opens it.
-        noteField.addEventListener(
-          'keydown',
-          (e) => {
-            if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
-            if (ed.state.selection instanceof NodeSelection) return;
-            e.preventDefault();
-            e.stopPropagation();
-            applyNote();
-          },
-          true,
-        );
-        return ed;
-      };
-      /** Note n, counting the notes before `pos` in the essay — the number its chip shows. */
-      const noteNumber = (pos: number | null) => {
-        let n = 1;
-        editor.state.doc.descendants((node, p) => {
-          if (node.type.name === 'note' && (pos == null ? p < editor.state.selection.from : p < pos)) n++;
-        });
-        return n;
-      };
-
-      openNote = (pos) => {
-        const ed = noteEditor();
-        notePos = pos;
-        const node = pos == null ? null : editor.state.doc.nodeAt(pos);
-        const text = node?.type.name === 'note' ? (node.attrs.text as string) : '';
-        ed.commands.setContent(text, { emitUpdate: false });
-        noteRemove.hidden = pos == null;
-        noteApply.textContent = pos == null ? 'Add the note' : 'Done';
-        noteDlg.querySelector('[data-lf-note-h]')!.textContent = `Note ${noteNumber(pos)}`;
-        openDialog(noteDlg);
-        ed.commands.focus('end');
-      };
-      function applyNote() {
-        const ed = noteEditor();
-        // One paragraph, whatever was pasted: two would end the note early.
-        const text = ed
-          .getMarkdown()
-          .trim()
-          .replace(/\n{2,}/g, ' ');
-        if (notePos == null) {
-          if (text) editor.chain().insertContent({ type: 'note', attrs: { text } }).run();
-        } else if (!text) {
-          // Emptied is removed: a note with nothing in it is a stray numeral.
-          editor.chain().setNodeSelection(notePos).deleteSelection().run();
-        } else {
-          editor.chain().setNodeSelection(notePos).updateAttributes('note', { text }).run();
-        }
-        leaveTo(noteDlg, editor);
-      }
-      noteApply.addEventListener('click', applyNote);
-      noteRemove.addEventListener('click', () => {
-        if (notePos == null) return;
-        editor.chain().setNodeSelection(notePos).deleteSelection().run();
-        leaveTo(noteDlg, editor);
-      });
-      noteDlg.querySelector('[data-lf-note-cite]')!.addEventListener('click', () => openCite(noteEditor(), null));
-
-      // Cancel, a click on the backdrop and Escape: each leaves with the exit
-      // animation, and changes nothing (the LinkDialog's three exits).
-      // (The citing sheet's are with it, above: its Escape is a step back.)
-      const leaveNote = () => leaveTo(noteDlg, editor);
-      noteDlg.querySelector('[data-lf-note-cancel]')!.addEventListener('click', leaveNote);
-      noteDlg.addEventListener('click', (e) => e.target === noteDlg && leaveNote());
-      noteDlg.addEventListener('cancel', (e) => {
-        e.preventDefault();
-        leaveNote();
-      });
-
-      // A chip pressed opens it — the image's alt-text pattern: the position is
-      // read from the chip before any dialog moves focus.
-      const chipAt = (ed: Editor, host: HTMLElement) =>
-        host.addEventListener('click', (e) => {
-          const chip = (e.target as HTMLElement).closest<HTMLElement>('[data-cite], [data-note]');
-          if (!chip) return;
-          const pos = ed.view.posAtDOM(chip, 0);
-          if (pos < 0) return;
-          if (chip.hasAttribute('data-note')) openNote(pos);
-          else openCite(ed, pos);
-        });
-      chipAt(editor, $<HTMLElement>('#ws-editor'));
-      noteField.addEventListener('click', (e) => {
-        if (noteHandle && (e.target as HTMLElement).closest('[data-cite]')) {
-          const chip = (e.target as HTMLElement).closest<HTMLElement>('[data-cite]')!;
-          const pos = noteHandle.editor.view.posAtDOM(chip, 0);
-          if (pos >= 0) openCite(noteHandle.editor, pos);
-        }
-      });
-      d.querySelectorAll<HTMLButtonElement>('[data-lf-cmd]').forEach((b) =>
-        b.addEventListener('click', () => (b.dataset.lfCmd === 'note' ? openNote(null) : openCite(editor, null))),
-      );
-    }
-    apparatusWiring();
 
     // ── Derive, draw, mark ──────────────────────────────────────────────────
     let frame = 0;
@@ -1878,7 +681,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         : 'no headings';
       if (!jumping) current = whereReading();
       if (finding()) runFind(false);
-      drawSources();
       applyFocus();
       paint();
     }
@@ -2973,7 +1775,6 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
         '#ws-panel-doc input[name="title"]',
       ).value;
       (f.elements.namedItem('body') as HTMLInputElement).value = wholeMarkdown();
-      (f.elements.namedItem('works') as HTMLInputElement).value = JSON.stringify([...tabWorks.values()]);
       // How readers get it: the view you are writing it in (see `viewKey`).
       (f.elements.namedItem('book') as HTMLInputElement).value = view === 'chapter' ? 'chapters' : 'whole';
       /*

@@ -1,6 +1,6 @@
 # 0048 — Notes and citations: Pandoc's syntax, Chicago's style, the Library's facts
 
-Status: **Proposed** *(2026-12-06 — accepted when plan 47's phase C ships)*
+Status: **Accepted** *(2026-12-06, with plan 47's phase C)*
 Date: 2026-12-06
 
 ## Context

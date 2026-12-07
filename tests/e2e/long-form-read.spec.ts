@@ -454,10 +454,12 @@ test.describe('the long-form lab · reading', () => {
       await expect(marks.nth(1).locator('.rv__pop')).toBeVisible();
       await expect(marks.nth(1).locator('.rv__pop')).toContainText('David W. Orr, Ecological Literacy');
       // The second time a work is cited, the short form: Chicago's, by its
-      // main title (the house style, `_long-form/csl.ts`).
+      // main title (the house style, `lib/csl.ts`).
       await expect(page_(page).locator('li#lfn-3')).toContainText(/^3\.\s*Orr, Ecological Literacy, 112\./);
       // Sources: once each, by surname, one stop after an initial.
-      await expect(page_(page).locator('li[id^="lfs-"]')).toContainText(['Aurelius', 'Orr, David W. Ecological']);
+      // (The shipped Sources: the list after its heading, as notes.css finds it.)
+      const sourcesList = page_(page).locator('.reading :is(h2, h3, h4, h5, h6):text-is("Sources") + ul > li');
+      await expect(sourcesList).toContainText(['Aurelius', 'Orr, David W. Ecological']);
       await expect(page.locator('.lfr-warn')).toContainText('no-such-work-in-the-library');
       expect(writes).toEqual([]);
     });
@@ -483,95 +485,6 @@ test.describe('the long-form lab · reading', () => {
       await expect(sheet.locator('.lfn[data-lfn="3"]')).toBeInViewport();
       await expect(sheet).toHaveAttribute('open', '');
       await expect(page).toHaveURL(/#read=lab-piece$/);
-    });
-
-    test('in the margin where there is room; popovers where there is not', async ({ page }) => {
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await open(page, '?piece=notes&notes=margin');
-      const sides = page.locator('.lfn-margin-on .lfn-side');
-      await expect(sides).toHaveCount(8);
-      // Each beside its own line, none over the one above.
-      const [m, s] = await Promise.all([
-        page_(page).locator('.lfn[data-lfn="1"]').boundingBox(),
-        sides.first().boundingBox(),
-      ]);
-      expect(Math.abs(m!.y - s!.y)).toBeLessThan(12);
-      expect(s!.x).toBeGreaterThan(m!.x);
-
-      await page.setViewportSize({ width: 1000, height: 900 });
-      await expect(page.locator('.lfn-margin-on')).toHaveCount(0);
-      await page_(page).locator('.lfn .rv__trigger').first().click();
-      await expect(page_(page).locator('.lfn .rv__pop').first()).toBeVisible();
-    });
-
-    test('at the end: a mark jumps to its note, and the note leads back', async ({ page }) => {
-      await open(page, '?piece=notes&notes=end');
-      await page_(page).locator('a.lfn-jump[href="#lfn-2"]').click();
-      await expect(page).toHaveURL(/#lfn-2$/);
-      await expect(page.locator('li#lfn-2')).toBeInViewport();
-      // The note's own number is the way back (no "↩").
-      await expect(page.locator('li#lfn-2 .lfn-num')).toHaveText('2.');
-      await page.locator('li#lfn-2 .lfn-num').click();
-      await expect(page).toHaveURL(/#lfn-ref-2$/);
-    });
-
-    test('folded: one line at the foot says what is behind it, and the contents still reach it', async ({ page }) => {
-      await open(page, '?piece=notes&foot=folded');
-      const btn = page_(page).locator('.lfn-fold-btn');
-      await expect(btn).toHaveText('Show the 8 notes and 3 sources');
-      await expect(page.locator('li#lfn-1')).toBeHidden();
-      await btn.click();
-      await expect(page.locator('li#lfn-1')).toBeVisible();
-      await expect(btn).toHaveAttribute('aria-expanded', 'true');
-    });
-
-    test('a work made in the writing tab is cited in the house style: a film by its director, a time a place in it', async ({
-      page,
-    }) => {
-      // As "Read it ↗" sends it: the text, and the tab's works beside it.
-      const works = JSON.stringify([
-        {
-          key: 'arrival',
-          typed: true,
-          item: {
-            id: 'arrival',
-            type: 'motion_picture',
-            title: 'Arrival',
-            director: [{ given: 'Denis', family: 'Villeneuve' }],
-            publisher: 'Paramount Pictures',
-            issued: { 'date-parts': [[2016]] },
-          },
-        },
-      ]);
-      await open(page, '?piece=notes');
-      await page.evaluate((works) => {
-        const f = document.createElement('form');
-        f.method = 'post';
-        f.action = '/lab/long-form';
-        const fields = {
-          piece: 'blank',
-          title: 'Seen',
-          body: 'Seen once [@arrival, 1:12:30]. Seen again [@arrival, 1:40:02].',
-          book: 'whole',
-          works,
-        };
-        for (const [name, value] of Object.entries(fields)) {
-          const i = document.createElement('input');
-          i.type = 'hidden';
-          i.name = name;
-          i.value = value;
-          f.append(i);
-        }
-        document.body.append(f);
-        f.submit();
-      }, works);
-      await expect(page.locator('li#lfn-1')).toContainText(
-        /^1\.\s*Arrival, directed by Denis Villeneuve \(Paramount Pictures, 2016\), at 1:12:30\./,
-      );
-      await expect(page.locator('li#lfn-2')).toContainText(/^2\.\s*Arrival, at 1:40:02\./);
-      await expect(page.locator('li#lfs-1')).toHaveText('Villeneuve, Denis, dir. Arrival. Paramount Pictures, 2016.');
-      // Kept for the page's own re-posts (a setting changed re-renders the same citations).
-      await expect(page.locator('input[name="works"][data-lfr-posted]')).toHaveValue(works);
     });
   });
 });

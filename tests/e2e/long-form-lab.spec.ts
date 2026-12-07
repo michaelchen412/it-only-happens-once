@@ -724,130 +724,22 @@ test.describe('the long-form lab', () => {
       expect(md).toMatch(/\^\[The Chicago manual calls these \*discursive notes\*/);
     });
 
-    test('a citation is chosen from the Library, and the caret comes back to the text', async ({ page }) => {
-      const writes: string[] = [];
-      page.on('request', (r) => {
-        if (r.url().includes('/_actions/')) writes.push(r.url());
-      });
-      const sheet = await open(page, '?piece=notes');
-      await intoText(doc(sheet).locator('p').first());
-      await page.keyboard.press('End');
-      await page.keyboard.type(' As Seneca put it ');
-      await page.keyboard.type('[@'); // typed, as in Markdown — opens the picker
-      const picker = page.locator('#lf-cite-dialog');
-      await expect(picker).toHaveAttribute('open', '');
-      await page.keyboard.type('stoic');
-      await page.keyboard.press('Enter'); // the work → "where in it"
-      await page.keyboard.type('ch. 9');
-      await page.keyboard.press('Enter'); // → cited
-      await expect(doc(sheet).locator('[data-locator="ch. 9"]')).toHaveText('Seneca, ch. 9');
-      await expect(picker).not.toHaveAttribute('open', '');
-      // ⚠ The regression `closeToEditor` exists for: the next words go into
-      // the text, not into a picker reopened by a space on a focused button.
-      await page.keyboard.type(' and so on.');
-      await expect(doc(sheet).locator('p').first()).toContainText('ch. 9 and so on.');
-      await expect(picker).not.toHaveAttribute('open', '');
-      expect(await markdown(page)).toMatch(/As Seneca put it \[@[\w-]+, ch\. 9\] and so on\./);
-      expect(writes).toEqual([]);
-    });
-
-    test('a work the Library lacks is added in the same sheet, its facts under the citation, and cited', async ({
+    test('writing one is the writing sheet’s now: `^[` and `[@` stay text, and nothing is written', async ({
       page,
     }) => {
-      const writes: string[] = [];
+      const asked: string[] = [];
       page.on('request', (r) => {
-        if (r.url().includes('/_actions/')) writes.push(r.url());
+        if (r.url().includes('/_actions/')) asked.push(r.url());
       });
-      const sheet = await open(page, '?piece=notes');
-      await intoText(doc(sheet).locator('p').first());
-      await page.keyboard.press('End');
-      await page.keyboard.type(' Seen [@');
-      const cite = page.locator('#lf-cite-dialog');
-      await expect(cite).toHaveAttribute('open', '');
-      // The quote sheet's combo: nothing matches, so its last row adds what you typed.
-      await page.keyboard.type('A Film Never Made');
-      await expect(cite.locator('.entity-combo__opt--create')).toHaveText(/Add work “A Film Never Made”/);
-      await page.keyboard.press('Enter');
-
-      // No second step: the work's facts open beneath, its title given, its kind asked.
-      const work = cite.locator('[data-lf-cs-work]');
-      await expect(work).toBeVisible();
-      await expect(work.locator('[data-field="title"]')).toHaveValue('A Film Never Made');
-      await expect(work.locator('[data-lf-wf-kind]')).toBeFocused();
-      await work.locator('[data-lf-wf-kind]').selectOption('film');
-      // The main maker follows the kind: a film's is its director.
-      await expect(work.locator('[data-wf="role"]').first()).toHaveValue('director');
-      await work.locator('[data-lf-wf-people] .entity-combo__field').first().fill('Denis Villeneuve');
-      await work.locator('[data-field="publisher"]').fill('Paramount Pictures');
-      await work.locator('[data-field="issued"]').fill('2016');
-      await cite.locator('[data-lf-cite-loc]').fill('1:12:30');
-      await expect(cite.locator('[data-lf-cite-reads]')).toHaveText(
-        'A Film Never Made, directed by Denis Villeneuve (Paramount Pictures, 2016), at 1:12:30.',
-      );
-      await expect(cite.locator('[data-lf-cite-missing]')).toBeEmpty();
-      await page.keyboard.press('Enter'); // in "Where in it": Cite
-
-      await expect(cite).not.toHaveAttribute('open', '');
-      await expect(doc(sheet).locator('[data-cite="a-film-never-made"]')).toHaveText('Villeneuve, 1:12:30');
-      expect(await markdown(page)).toContain('Seen [@a-film-never-made, 1:12:30]');
-      // Kept in the tab, and sent with "Read it ↗"; written nowhere.
-      expect(await page.locator('[data-lf-readform] [name="works"]').inputValue()).toContain('"a-film-never-made"');
-      expect(writes).toEqual([]);
-    });
-
-    test('Sources: what the piece cites; a title goes to its next citation, “missing” to the first gap', async ({
-      page,
-    }) => {
-      const sheet = await open(page, '?piece=notes');
-      const rows = sheet.locator('.lf-src');
-      // The sample cites three works and one key no work has.
-      await expect(rows).toHaveCount(4);
-      await expect(rows.first().locator('.lf-src-by')).toContainText('cited 2 times');
-      await expect(sheet.locator('.lf-src--missing')).toContainText('@no-such-work-in-the-library?');
-
-      const key = await doc(sheet).locator('.lf-chip--cite').first().getAttribute('data-cite');
-      await rows.first().locator('.lf-src-go').click();
-      await expect(doc(sheet).locator(`.ProseMirror-selectednode[data-cite="${key}"]`)).toHaveCount(1);
-
-      // The Library holds no publisher for any work, so the first gap is that.
-      const gaps = rows.first().locator('.lf-src-facts');
-      await expect(gaps).toHaveText(/missing$/);
-      await gaps.click();
-      const facts = page.locator('#lf-cite-dialog [data-lf-cs-work]');
-      await expect(facts).toBeVisible();
-      // Just the work: no citation to place.
-      await expect(page.locator('#lf-cite-dialog [data-lf-cs-citation]')).toBeHidden();
-      await expect(facts.locator('[data-field="publisher"]')).toBeFocused();
-      await page.keyboard.type('Oxford University Press');
-      await facts.locator('[data-field="issued"]').fill('1992');
-      await page.keyboard.press('Enter');
-      await expect(page.locator('#lf-cite-dialog')).not.toHaveAttribute('open', '');
-      await expect(gaps).toHaveText('Facts');
-    });
-
-    test('a note is written in its own small editor; Enter is Done; a chip opens to change it', async ({ page }) => {
       const sheet = await open(page, '?piece=notes');
       await intoText(doc(sheet).locator('p').first());
       await page.keyboard.press('Home');
-      await page.keyboard.type('First^[');
-      const note = page.locator('#lf-note-dialog');
-      await expect(note).toHaveAttribute('open', '');
-      await expect(note.locator('[data-lf-note-h]')).toHaveText('Note 1'); // before every other note
-      await page.keyboard.type('An aside with ');
-      await page.keyboard.press(`${mod}+i`);
-      await page.keyboard.type('weight');
-      await page.keyboard.press(`${mod}+i`);
-      await page.keyboard.press('Enter');
-      await expect(note).not.toHaveAttribute('open', '');
-      const chip = doc(sheet).locator('.lf-chip--note').first();
-      await expect(chip).toHaveAttribute('data-note', 'An aside with *weight*');
-      expect(await markdown(page)).toContain('First^[An aside with *weight*]');
-
-      await chip.click();
-      await expect(note).toHaveAttribute('open', '');
-      await expect(note.locator('[data-lf-note-remove]')).toBeVisible();
-      await note.locator('[data-lf-note-remove]').click();
-      await expect(doc(sheet).locator('.lf-chip--note').first()).not.toHaveAttribute('data-note', /An aside/);
+      await page.keyboard.type('One^[ and two[@');
+      await expect(doc(sheet).locator('p').first()).toContainText('One^[ and two[@');
+      await expect(sheet.locator('[data-lf-status]')).toHaveText(
+        'Lab · notes and citations are written in the writing sheet',
+      );
+      expect(asked).toEqual([]);
     });
   });
 
