@@ -25,6 +25,28 @@ initFeedReturn();
 let io: IntersectionObserver | null = null;
 let loadingMore = false;
 
+/*
+  How far ahead of the reader the next page is asked for, in VIEWPORTS below
+  the bottom edge.
+
+  ⚠ IT WAS 600px, AND A PAGE IS ~2,400px. Measured in production 2026-12-07
+  with real wheel scrolling on a throttled connection (1.6 Mbps, 150ms RTT):
+  at 3,000 px/s the reader reached the footer before nearly every page arrived,
+  and each append shoved the footer off screen — a layout shift of 0.35–0.39
+  apiece, CLS 2–3 over one scroll down the feed (0.1 is "poor"). 600px is a
+  fifth of a second at that speed; a 36 KB page over that link needs more.
+
+  In viewports rather than pixels because the question is "how much reading
+  is left before the reader sees the end", and a phone and a desktop answer
+  it in different pixels. Three, because the same harness at 6,000 px/s still
+  caught the end at two (CLS 1.4–1.7) and never at three. The cost, measured:
+  page 1 is shorter than four viewports, so arriving on /blog fetches page 2
+  at once — 36 KB on the wire, for a page most readers who scroll at all will
+  want. A reader who asked to save data (Save-Data) gets one viewport, the way
+  Astro's own prefetch stands aside for them.
+*/
+const LEAD_VIEWPORTS = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData ? 1 : 3;
+
 // Search state at module scope: the debounce timer outlives the navigation it
 // starts, and must find the same field when it fires.
 let qInput: HTMLInputElement | null = null;
@@ -46,7 +68,7 @@ function observeSentinel() {
     (entries) => {
       if (entries.some((e) => e.isIntersecting)) loadMore();
     },
-    { rootMargin: '600px 0px' },
+    { rootMargin: `0px 0px ${LEAD_VIEWPORTS * 100}% 0px` },
   );
   io.observe(sentinel);
 }
@@ -118,7 +140,7 @@ async function loadMore(): Promise<void> {
   // Tall screen / short page: if the sentinel is still within the prefetch band,
   // keep pulling pages until it's pushed down or we run out.
   const s = document.getElementById('feed-sentinel') as HTMLElement | null;
-  if (s?.dataset.nextUrl && s.getBoundingClientRect().top < window.innerHeight + 600) {
+  if (s?.dataset.nextUrl && s.getBoundingClientRect().top < window.innerHeight * (1 + LEAD_VIEWPORTS)) {
     requestAnimationFrame(() => loadMore());
   }
 }

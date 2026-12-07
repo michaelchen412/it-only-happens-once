@@ -24,6 +24,19 @@ const READER = '#site-reader';
 
 const cardCount = (page: Page) => page.locator('#feed-list > *').count();
 
+/**
+ * The depth came back: at LEAST the cards the reader had.
+ *
+ * ⚠ AT LEAST, NOT EXACTLY, SINCE 2026-12-07. The feed now asks for the next
+ * page three viewports ahead of the reader (blog-feed.ts · LEAD_VIEWPORTS), so
+ * a place restored near the end of what was loaded rightly pulls one more
+ * page in below it — out of sight, after the restore has put the card back at
+ * its height (which every caller checks separately, to ±4px). What the exact
+ * count guarded against was LOSING depth — landing on page 1 at a coincidental
+ * offset — and `>=` still fails on that.
+ */
+const expectDepth = async (page: Page, n: number) => expect(await cardCount(page)).toBeGreaterThanOrEqual(n);
+
 /** Scroll until the feed holds at least `n` cards (infinite scroll does the fetching). */
 async function loadAtLeast(page: Page, n: number) {
   for (let i = 0; i < 20 && (await cardCount(page)) < n; i++) {
@@ -103,7 +116,7 @@ test('the way back from a piece reached from the feed returns to the same place'
   await back.click();
   await page.waitForURL(/\/blog$/);
   await restored(page);
-  expect(await cardCount(page)).toBe(n);
+  await expectDepth(page, n);
   expect(Math.abs((await topOf(page, slug))! - t)).toBeLessThanOrEqual(4);
   await expect(page.locator(READER)).toHaveJSProperty('open', false); // "The blog", not the sheet
   await noDuplicates(page);
@@ -132,7 +145,7 @@ test('Back, closing the sheet, and a reload all keep the depth', async ({ page }
   expect(page.url()).toMatch(/\/blog#read=/);
   await expect(page.locator(READER)).toHaveJSProperty('open', true);
   await restored(page);
-  expect(await cardCount(page)).toBe(n);
+  await expectDepth(page, n);
 
   // Closing it must not wipe the entry (Reader `dismiss` once wrote `null`).
   await page.locator(`${READER} .reader-top [data-reader-close]`).click();
@@ -142,7 +155,7 @@ test('Back, closing the sheet, and a reload all keep the depth', async ({ page }
 
   await page.reload();
   await restored(page);
-  expect(await cardCount(page)).toBe(n);
+  await expectDepth(page, n);
   expect(Math.abs((await topOf(page, slug))! - t)).toBeLessThanOrEqual(4);
   await noDuplicates(page);
 });
@@ -171,7 +184,7 @@ test('a filtered list comes back filtered', async ({ page }) => {
   await back.click();
   await page.waitForURL(/subject=/);
   await restored(page);
-  expect(await cardCount(page)).toBe(n);
+  await expectDepth(page, n);
   expect(Math.abs((await topOf(page, slug))! - t)).toBeLessThanOrEqual(4);
 });
 
@@ -197,7 +210,7 @@ test('a ⌕ result opened over a deep quotes list returns there, and says so', a
   await back.click();
   await page.waitForURL(/view=quotes/);
   await restored(page);
-  expect(await cardCount(page)).toBe(n);
+  await expectDepth(page, n);
   expect(Math.abs((await topOf(page, slug))! - t)).toBeLessThanOrEqual(4);
 });
 
@@ -214,7 +227,10 @@ test('arriving any other way keeps the plain link to the top', async ({ page }) 
   await back.click();
   await page.waitForURL(/\/blog$/);
   await restored(page);
-  expect(await cardCount(page)).toBe(7);
+  // Page 1 — and at most the one page the feed reads ahead of a reader at the
+  // top (blog-feed.ts · LEAD_VIEWPORTS), which may or may not have landed yet.
+  // Never the 21 this tab had loaded before.
+  expect(await cardCount(page)).toBeLessThanOrEqual(14);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
@@ -235,6 +251,6 @@ test("the reader's own scroll during a restore outranks the jump", async ({ page
   await page.keyboard.press('ArrowDown'); // intent, on the page itself
   await restored(page);
 
-  expect(await cardCount(page)).toBe(n); // the depth still comes back…
+  await expectDepth(page, n); // the depth still comes back…
   expect(await page.evaluate(() => window.scrollY)).toBeLessThan(1500); // …the jump does not
 });
