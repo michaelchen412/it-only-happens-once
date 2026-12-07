@@ -881,7 +881,7 @@ const statusWord = (s: string) => (s === 'sample' ? 'sample' : s);
 <script>
   import type { Editor } from '@tiptap/core';
   import { closeToEditor, mountMiniEditor, mountRichEditor, type RichEditorHandle } from '../../../scripts/rich-editor';
-  import { apparatusNodes, citationsIn, redrawChips } from '../../lab/_long-form/editor-apparatus';
+  import { apparatusNodes, citationsIn, redrawChips } from '../../../scripts/editor-apparatus';
   // ⚠ `work-types`, never `apparatus`: that one is the server's, and would
   // bring the citation engine into this page.
   import {

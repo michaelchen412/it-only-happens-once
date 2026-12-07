@@ -81,6 +81,8 @@ const NOT_SHEETS: Record<string, string> = {
   'confirm-dialog.ts': 'IS the confirm — a sheet asks it, so it cannot ask one back. Dismiss = cancel.',
   'alt-dialog.ts': 'A single field on an image, and it commits on its own button. Nothing else is in it.',
   'link-dialog.ts': 'The rich editor’s link box, cancelled by Escape into the editor beneath it.',
+  'note-dialog.ts':
+    'One note, a sentence or two — the link box’s three exits, by hand, into the essay beneath; asking before discarding one would be the louder mistake.',
   'capture.ts': 'FLUSHES on close — the thought is saved by dismissing it, so guarding would be backwards.',
   'notes.ts': 'The filer, which applies on choice; there is no pending state to lose.',
   'push.ts': 'A permission prompt, not an editor.',

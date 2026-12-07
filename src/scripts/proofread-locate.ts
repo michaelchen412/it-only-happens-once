@@ -39,6 +39,23 @@ export interface Range {
  */
 export const LEAF = '\n';
 
+/**
+ * A NOTE OR A CITATION IS `¹` — one character, as every leaf must be, and the
+ * one a reader sees there (ADR 0048: each is a numbered mark in the line).
+ * Plan 47 · C3 asked that the model be given a citation "as its short form" so
+ * it would not correct a key; it is given less: no key, no words of the note,
+ * just the mark where it stands. A key in the text would be a word to correct;
+ * a short form would be several characters standing for one position; and
+ * `'\n'`, which the chips first fell through to, put a line break mid-sentence
+ * — "from\n." — that invites a fix through it. A fix whose span holds a mark
+ * is dropped (`proofread-marks.ts`): applying it would replace the note with
+ * text. A note's own words are not proofread here.
+ */
+export const MARK = '¹';
+
+/** What a leaf reads as: a note's or a citation's mark, or a line break. */
+const leaf = (node: PMNode) => (node.type.name === 'citation' || node.type.name === 'note' ? MARK : LEAF);
+
 /** Non-overlapping occurrences of a literal. */
 function occurrences(haystack: string, needle: string): number {
   if (!needle) return 0;
@@ -52,7 +69,7 @@ export function blockTexts(doc: PMNode): string[] {
   const out: string[] = [];
   doc.descendants((node) => {
     if (!node.isTextblock) return true;
-    out.push(node.textBetween(0, node.content.size, undefined, LEAF));
+    out.push(node.textBetween(0, node.content.size, undefined, leaf));
     return false; // its inline children are already in that string
   });
   return out;
@@ -91,7 +108,7 @@ export function locate(doc: PMNode, before: string): Range | null {
   doc.descendants((node, pos) => {
     if (found) return false;
     if (!node.isTextblock) return true;
-    const text = node.textBetween(0, node.content.size, undefined, LEAF);
+    const text = node.textBetween(0, node.content.size, undefined, leaf);
     const i = text.indexOf(before);
     if (i < 0) return false;
     // Inline positions inside a textblock are contiguous, one per character,
@@ -109,5 +126,5 @@ export function locate(doc: PMNode, before: string): Range | null {
  */
 export function readsAs(doc: PMNode, range: Range, before: string): boolean {
   if (range.to > doc.content.size) return false;
-  return doc.textBetween(range.from, range.to, undefined, LEAF) === before;
+  return doc.textBetween(range.from, range.to, undefined, leaf) === before;
 }

@@ -75,7 +75,10 @@ const SYSTEM =
   `SHORTEST span that appears exactly once in that field. Include a word or two ` +
   `of surrounding context only when the misspelling alone would be ambiguous, ` +
   `and never span a sentence boundary or a line break. "after" is that same span ` +
-  `corrected, and nothing else.`;
+  `corrected, and nothing else.\n\n` +
+  // ADR 0048: the composer sends a note or a citation as ¹ (`proofread-locate.ts`).
+  `A "¹" marks where the author placed a note or a citation. It is never a ` +
+  `mistake, and never part of a span.`;
 
 const Proofread = z.object({
   fixes: z

@@ -1,42 +1,27 @@
-// Notes and citations on the WRITING bench (plan 47 · step 5) — the editor's
-// half of `apparatus.ts`. Lab-local: no shipped editor has these nodes, and
-// `mountRichEditor` takes them through its `extensions` option.
+// Notes and citations in the WRITING sheet — the editor's half of
+// `lib/apparatus.ts` (ADR 0048; plan 47 · C3). `mountRichEditor` and
+// `mountMiniEditor` take these nodes through their `extensions` option.
 //
-// THE SYNTAX IS THE PAGE'S: `^[an aside]` and `[@work-slug, p. 41]` (Pandoc's),
-// so what this editor writes is what the reading bench reads, and "Read it ↗"
-// needs no translation.
+// THE SYNTAX IS THE PAGE'S: `^[an aside]` and `[@work-key, p. 41]` (Pandoc's),
+// read by the same rule the page reads them by (`lib/apparatus-syntax.ts`), so
+// what this editor writes is what a reader is shown.
 //
 // BOTH ARE ATOMS — ONE CHIP IN THE LINE, NOT TEXT YOU TYPE INTO. A citation is
 // a pointer at a Library work; typing its key by hand is how a wrong key gets
-// in, so it is chosen from the Library (the picker) and shown by its author.
-// A note is a sentence or two of its own, and the alternative that lost was
-// editing it in place, inline: ProseMirror's inline nodes with content are
-// the one place its selection model is unreliable, and a note mid-sentence
-// pushing the line apart while you write it is the experience Word's inline
-// comments are disliked for. So a note is a chip in the line — its number and
-// its first words — and opens to be written, the way a link opens its dialog.
+// in, so it is chosen from the Library (the citing sheet) and shown by its
+// author. A note is a sentence or two of its own, and the alternative that
+// lost was editing it in place, inline: ProseMirror's inline nodes with
+// content are the one place its selection model is unreliable, and a note
+// mid-sentence pushing the line apart while you write it is the experience
+// Word's inline comments are disliked for. So a note is a chip in the line —
+// its number and its first words — and opens to be written, the way a link
+// opens its dialog.
 import { InputRule, Node, mergeAttributes } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
-import { chipName, creatorsLine, type LibraryWork } from '../../../lib/work-types';
-
-// ── Reading the syntax ──────────────────────────────────────────────────────
-
-/** The key and locator of `[@key, locator]` at the start of `src` — `apparatus.ts`'s rule. */
-const CITE = /^\[@([A-Za-z0-9_][\w:.#$%&+?<>~/-]*)(?:,\s*([^\]\n]*?))?\s*\]/;
-
-/** Just past the `]` closing the `[` that `src` starts with, brackets nesting and escapes respected; -1 if none. */
-function noteEnd(src: string): number {
-  let depth = 0;
-  for (let i = 0; i < src.length; i++) {
-    const c = src[i];
-    if (c === '\\') i++;
-    else if (c === '[') depth++;
-    else if (c === ']' && --depth === 0) return i + 1;
-  }
-  return -1;
-}
+import { citeAt, findApparatus, noteAt } from '../lib/apparatus-syntax';
+import { chipName, creatorsLine, type LibraryWork } from '../lib/work-types';
 
 // ── How a chip says what it holds ───────────────────────────────────────────
 
@@ -49,17 +34,20 @@ export function citeLabel(works: Map<string, LibraryWork>, key: string, locator:
 
 /** A note's first words, as plain text: its Markdown's marks dropped, a link its words, a citation its author. */
 export function noteExcerpt(works: Map<string, LibraryWork>, md: string): string {
-  return md
-    .replace(/\[@([^\],\s]+)(?:,\s*([^\]]*))?\]/g, (_, k: string, l?: string) => citeLabel(works, k, (l ?? '').trim()))
+  let named = '';
+  let at = 0;
+  for (const c of findApparatus(md)) {
+    if (c.kind !== 'cite') continue;
+    named += md.slice(at, c.start) + citeLabel(works, c.key, c.locator);
+    at = c.end;
+  }
+  return (named + md.slice(at))
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\\([\\`*_[\]])/g, '$1')
     .replace(/[*_`]+/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
-
-/** `[@key` written in a note's text — not escaped (`\\[@`), as `apparatus.ts` reads it. */
-const CITE_IN_NOTE = /(?<!\\)\[@([A-Za-z0-9_][\w:.#$%&+?<>~/-]*)/g;
 
 /**
  * Every citation in `doc`, in reading order: each chip, and each one written
@@ -71,7 +59,7 @@ export function citationsIn(doc: PMNode): { key: string; pos: number }[] {
   doc.descendants((node, pos) => {
     if (node.type.name === 'citation') out.push({ key: node.attrs.key as string, pos });
     else if (node.type.name === 'note') {
-      for (const m of (node.attrs.text as string).matchAll(CITE_IN_NOTE)) out.push({ key: m[1], pos });
+      for (const c of findApparatus(node.attrs.text as string)) if (c.kind === 'cite') out.push({ key: c.key, pos });
     }
   });
   return out;
@@ -175,8 +163,8 @@ export const Citation = Node.create<ApparatusOptions>({
     level: 'inline',
     start: (src: string) => src.indexOf('[@'),
     tokenize: (src: string) => {
-      const m = CITE.exec(src);
-      return m ? { type: 'citation', raw: m[0], key: m[1], locator: (m[2] ?? '').trim() } : undefined;
+      const m = citeAt(src);
+      return m ? { type: 'citation', ...m } : undefined;
     },
   },
   parseMarkdown: (token) => ({
@@ -234,9 +222,8 @@ export const Note = Node.create<ApparatusOptions>({
     level: 'inline',
     start: (src: string) => src.indexOf('^['),
     tokenize: (src: string) => {
-      if (!src.startsWith('^[')) return undefined;
-      const end = noteEnd(src.slice(1));
-      return end > 0 ? { type: 'note', raw: src.slice(0, end + 1), text: src.slice(2, end).trim() } : undefined;
+      const m = noteAt(src);
+      return m ? { type: 'note', ...m } : undefined;
     },
   },
   parseMarkdown: (token) => ({ type: 'note', attrs: { text: (token as { text?: string }).text ?? '' } }),

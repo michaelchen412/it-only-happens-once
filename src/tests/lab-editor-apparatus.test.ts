@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import StarterKit from '@tiptap/starter-kit';
 import { getSchema, type JSONContent } from '@tiptap/core';
 import { REPLACED_BY_EDITOR_MARKDOWN, editorMarkdown, markdownManager } from '../scripts/editor-markdown';
-import { apparatusNodes, citationsIn, citeLabel, noteExcerpt } from '../pages/lab/_long-form/editor-apparatus';
+import { apparatusNodes, citationsIn, citeLabel, noteExcerpt } from '../scripts/editor-apparatus';
 import { fromRow } from '../lib/work-types';
 
 const works = new Map(

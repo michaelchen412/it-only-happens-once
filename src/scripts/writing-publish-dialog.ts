@@ -12,6 +12,15 @@
 // single hint line — the same contract the constellation composer's gauges
 // keep. A preflight that blocks is a preflight people learn to route around.
 //
+// ONE THING IS A GATE, AND IT IS NOT A NUMBER: a citation whose key no work
+// in the Library has (ADR 0048 · decision 6, Michael's call). That is not a
+// piece that could be fuller — it is a page with a hole in it, where a reader
+// would find "No work in the Library is keyed …" for a note. It is said in
+// its own alert line the moment the dialog opens, Publish refuses while it
+// stands, and the server refuses it too (`saveWriting`, on every path that
+// publishes). A work merely missing facts stays an instrument: it reads
+// "n.d." where a date would be, which is honest.
+//
 // It looks up its OWN dom (everything under `#publish-dialog`, plus the four
 // fields it reads) so the interface below can stay behavioural: what the drawer
 // lends it is the ability to measure, to read and write the document, to save,
@@ -22,6 +31,15 @@ import { nowTime } from './action-error';
 import { wireSubjectSuggest } from './subject-suggest';
 import { closeWithExit, openDialog } from './dialog-close';
 import { onBackdropDismiss } from './backdrop-close';
+import { unknownKeysLine } from '../lib/apparatus-syntax';
+
+/** What the piece's citations still need, at the moment the dialog opens. */
+export interface CitationCheck {
+  /** Keys cited that no work has (nor kept through a merge). */
+  unknown: string[];
+  /** Cited works missing facts a professional citation has, in the facts sheet's words. */
+  thin: { title: string; lacks: string[] }[];
+}
 
 export interface PublishDialogDeps {
   /** The form the subjects field is associated with. */
@@ -42,10 +60,13 @@ export interface PublishDialogDeps {
   currentStatus: () => string;
   /** Show one of the drawer's tabs (the preflight links to constellations). */
   selectTab: (key: string) => void;
+  /** The piece's citations against the Library — null when the Library could
+      not be read with the page, and there is nothing honest to say. */
+  citations: () => CitationCheck | null;
 }
 
 export function wirePublishDialog(deps: PublishDialogDeps): void {
-  const { form, measure, getMarkdown, setSubjects, save, setSaved, currentStatus, selectTab } = deps;
+  const { form, measure, getMarkdown, setSubjects, save, setSaved, currentStatus, selectTab, citations } = deps;
 
   const titleField = form.elements.namedItem('title') as HTMLInputElement;
   const bodyField = document.getElementById('ws-body-field') as HTMLInputElement;
@@ -70,6 +91,9 @@ export function wirePublishDialog(deps: PublishDialogDeps): void {
   const pfSubjects = document.getElementById('pf-subjects')!;
   const pfCn = document.getElementById('pf-cn')!;
   const pfHint = document.getElementById('pf-hint') as HTMLParagraphElement;
+  const pfCites = document.getElementById('pf-cites') as HTMLParagraphElement;
+  /** Read when the dialog opens: the body cannot change while it is open. */
+  let cited: CitationCheck | null = null;
   /** TagInput's hidden field — comma-joined, associated with the form by id.
    *  Looked up on every read, never cached: that input doesn't exist until the
    *  <tag-input> custom element upgrades, and nothing orders that against this
@@ -98,6 +122,14 @@ export function wirePublishDialog(deps: PublishDialogDeps): void {
     if (!excerptField.value.trim()) notes.push('no excerpt — the card will use the opening of the piece');
     if (subjects === 0) notes.push('no subjects — it won’t appear under any of them in the Index');
     if (constellations === 0) notes.push('not placed in any constellation');
+    // Last: it is the costliest to fix (the facts are found in the book, not here).
+    const thin = cited?.thin ?? [];
+    if (thin.length) {
+      const each = thin.map((w) => `${w.title} without its ${w.lacks.join(' or ')}`);
+      notes.push(
+        `the Sources will cite ${each.length > 1 ? `${each.slice(0, -1).join(', ')} and ${each.at(-1)}` : each[0]}`,
+      );
+    }
     pfHint.textContent = notes.join(' · ');
     pfHint.hidden = notes.length === 0;
   }
@@ -155,6 +187,12 @@ export function wirePublishDialog(deps: PublishDialogDeps): void {
     dialogSub.textContent =
       mode === 'publish' ? 'A few last details, then it goes live.' : 'Update the metadata for this published piece.';
     dialogConfirm.textContent = mode === 'publish' ? 'Publish now' : 'Save details';
+    cited = citations();
+    // Said in both modes — a published piece with a hole has one now — but it
+    // stops only Publish: "Save details" writes subjects and an excerpt, and
+    // the body it carries is the one already live.
+    pfCites.textContent = cited?.unknown.length ? unknownKeysLine(cited.unknown) : '';
+    pfCites.hidden = !pfCites.textContent;
     renderPreflight();
     openDialog(dialog);
   }
@@ -182,6 +220,11 @@ export function wirePublishDialog(deps: PublishDialogDeps): void {
       if (!titleField.value.trim() || !bodyField.value.trim()) {
         dialogError.textContent = 'Add a title and some words before publishing.';
         dialogError.hidden = false;
+        return;
+      }
+      // The alert above already says why; focus it, so a keyboard hears it again.
+      if (cited?.unknown.length) {
+        pfCites.focus();
         return;
       }
     }

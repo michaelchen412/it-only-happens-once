@@ -35,7 +35,8 @@ type Combo = HTMLElement & {
 interface Draft {
   typeId: string;
   typed: boolean;
-  people: { role: CslRole; text: string; one: boolean }[];
+  /** `id`: the Library person picked for this name, if one was — what a new work is filed under. */
+  people: { role: CslRole; text: string; one: boolean; id?: string }[];
   /** Every fact typed, by CSL field — kept across a change of kind, so changing back loses nothing. */
   facts: Record<string, string>;
 }
@@ -55,6 +56,13 @@ export interface FactsEditor {
   check(): boolean;
   /** The first thing a full citation still needs: the kind, then the first missing fact, else the title. */
   firstGap(): HTMLElement | null;
+  /**
+   * The Library person a NEW work is filed under (`works.author_id`): the
+   * first maker picked from the Library's people, or null when every name was
+   * typed. Decision 4: filing is the Library's link, set from the first maker
+   * when that maker is someone the Library knows.
+   */
+  filedUnder(): string | null;
   /** The kind dropdown — the next question when a new work is named. */
   readonly kind: HTMLSelectElement;
 }
@@ -218,6 +226,7 @@ export function factsEditor(root: HTMLElement, opts: { onChange: () => void; onE
     const p = combo && personAt(combo);
     if (!combo || !p) return;
     p.text = combo.getName();
+    p.id = undefined; // typed, so no longer the person who was picked
     opts.onChange();
   });
   people.addEventListener('combo:change', (e) => {
@@ -225,6 +234,7 @@ export function factsEditor(root: HTMLElement, opts: { onChange: () => void; onE
     const p = personAt(combo);
     if (!p) return;
     p.text = combo.getName();
+    p.id = combo.getId() || undefined;
     // A person the Library knows arrives with the one-name guess the Library's
     // own works get; a tick corrects it.
     if (combo.getId()) {
@@ -315,6 +325,7 @@ export function factsEditor(root: HTMLElement, opts: { onChange: () => void; onE
       }
       return fieldsBox.querySelector('input');
     },
+    filedUnder: () => draft.people.find((p) => p.id && p.text.trim())?.id ?? null,
     kind: kindSel,
   };
 }

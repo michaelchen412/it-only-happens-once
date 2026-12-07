@@ -28,8 +28,19 @@ import {
 // reads the configured zone from `settings`; `localToday` + `ymdToUtc` turn it
 // into the calendar position `occurred_at` is supposed to hold. See `autoOccurredAt`.
 import { homeTimezone, localToday, ymdToUtc } from '../lib/hq/time';
+import { citedKeys, unknownKeys } from '../lib/apparatus';
+import { findApparatus, unknownKeysLine } from '../lib/apparatus-syntax';
 
 type FragmentInsert = Database['public']['Tables']['fragments']['Insert'];
+
+/** `unknownKeys`, its read failure said as an action's: publishing waits for the Library. */
+async function lostKeys(sb: DB, md: string): Promise<string[]> {
+  try {
+    return await unknownKeys(sb, md);
+  } catch (e) {
+    throw fail(`Not published — ${(e as Error).message}`);
+  }
+}
 
 // ⚠ The next two are exported for `src/tests/actions-pure.test.ts` and are
 // imported by nothing else. They are the slug and date rules a fragment is
@@ -358,6 +369,17 @@ export const fragments = {
       const body = input.body ?? '';
       if (publishing && !title) throw fail('Add a title before publishing', 'BAD_REQUEST');
       if (publishing && !body.trim()) throw fail('Write something before publishing', 'BAD_REQUEST');
+      /*
+        ⚠ A CITATION NO WORK HAS IS NOT PUBLISHED (ADR 0048 · decision 6) —
+        here, not only in the publish dialog, because the dialog is one of
+        three ways a piece goes live: "Save changes" on a published piece
+        saves at this status without it, and so does the manager's bulk
+        Publish (`bulk`, below). A draft keeps one freely: it is being written.
+      */
+      if (publishing) {
+        const lost = await lostKeys(sb, body);
+        if (lost.length) throw fail(unknownKeysLine(lost), 'BAD_REQUEST');
+      }
 
       const slug = await fragmentSlug(sb, {
         id: input.id,
@@ -823,6 +845,31 @@ export const fragments = {
         const { error } = await sb.from('fragments').delete().in('id', ids).not('deleted_at', 'is', null);
         if (error) throw fail(error.message);
       } else if (input.op === 'publish') {
+        // A piece citing a key no work has is not published — by any path
+        // (ADR 0048 · decision 6; `saveWriting` says why). The whole selection
+        // waits, rather than publishing all but one behind a message.
+        const { data: rows, error: readErr } = await sb
+          .from('fragments')
+          .select('title, slug, body')
+          .in('id', ids)
+          .eq('type', 'writing');
+        if (readErr) throw fail(readErr.message);
+        // One read for the whole selection: the bodies joined (a note never
+        // crosses a blank line, so joining cannot make or break one).
+        const lost = new Set(await lostKeys(sb, (rows ?? []).map((r) => r.body ?? '').join('\n\n')));
+        const first = lost.size
+          ? (rows ?? []).find((r) => citedKeys(findApparatus(r.body ?? '')).some((k) => lost.has(k)))
+          : undefined;
+        if (first) {
+          const keys = citedKeys(findApparatus(first.body ?? ''))
+            .filter((k) => lost.has(k))
+            .map((k) => `@${k}`)
+            .join(', ');
+          throw fail(
+            `Nothing was published: “${first.title || first.slug}” cites ${keys}, which no work in the Library has. Open it to choose the work, or take the citation out.`,
+            'BAD_REQUEST',
+          );
+        }
         const { error: tsErr } = await sb
           .from('fragments')
           .update({ published_at: now })

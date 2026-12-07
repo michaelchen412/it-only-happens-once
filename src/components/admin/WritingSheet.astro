@@ -26,10 +26,14 @@ import LinkDialog from './LinkDialog.astro';
 import AltTextDialog from './AltTextDialog.astro';
 import ConstellationPicker from './ConstellationPicker.astro';
 import BackToTop from '../BackToTop.astro';
+import CiteSheet from './CiteSheet.astro';
+import NoteDialog from './NoteDialog.astro';
+import { loadCiteLibrary } from '../../lib/cite-works';
 // The outline column (docs/plans/47): the tree and find, shared with the
 // reader's contents, and what only the writer has.
 import '../../styles/outline.css';
 import '../../styles/writing-outline.css';
+import '../../styles/editor-apparatus.css';
 
 interface Props {
   subjects: string[];
@@ -37,6 +41,14 @@ interface Props {
   constellations?: { id: string; name: string; slug: string }[];
 }
 const { subjects, constellations = [] } = Astro.props;
+/*
+  The Library, for citing (ADR 0048; plan 47 · C3): every work with its row id
+  and filing author (Cite saves a work it changed — decision 5), the keys
+  merged works kept, and the people "Who made it" offers. One read with the
+  page; the sheet keeps it current as it saves.
+*/
+const citeLibrary = await loadCiteLibrary(Astro.locals.supabase);
+const citeJson = JSON.stringify(citeLibrary).replace(/</g, '\\u003c');
 ---
 
 {
@@ -353,8 +365,23 @@ const { subjects, constellations = [] } = Astro.props;
         tab from the command row into a toolbar sitting at the far end of the
         page. A touch user has no tab order to disagree with. */
     }
-    <div id="ws-toolbar" class="border-base-300 bg-base-100/95 shrink-0 border-b">
-      <EditorToolbar class="px-6 py-1.5" image h4 />
+    <div id="ws-toolbar" class="border-base-300 bg-base-100/95 flex shrink-0 flex-wrap items-center border-b">
+      <EditorToolbar class="py-1.5 pl-6" image h4 />
+      {
+        /* A note and a citation (ADR 0048): `data-ws-cmd`, not `data-cmd` —
+          the shared toolbar's commands are `mountRichEditor`'s, and these are
+          the writing sheet's own (`scripts/writing-sheet.ts`). Also typed:
+          `^[` opens a note, `[@` the citing sheet. */
+      }
+      <div class="flex items-center gap-1 py-1.5 pr-6" role="group" aria-label="Notes and citations">
+        <span class="bg-base-300 mx-1 h-5 w-px"></span>
+        <button type="button" class="tt-btn" data-ws-cmd="note" title="Add a note  ( ^[ )" aria-label="Add a note">
+          <Icon name="ph:note-pencil" class="mx-auto size-4" />
+        </button>
+        <button type="button" class="tt-btn" data-ws-cmd="cite" title="Cite a work  ( [@ )" aria-label="Cite a work">
+          <Icon name="ph:books" class="mx-auto size-4" />
+        </button>
+      </div>
     </div>
 
     {
@@ -490,6 +517,18 @@ const { subjects, constellations = [] } = Astro.props;
             {/* Where a dragged section will land, indented to its own level. */}
             <div class="lf-drop" data-lf-drop hidden aria-hidden="true"></div>
             <div class="lf-hits" data-lf-hits hidden aria-live="polite"></div>
+            {
+              /* SOURCES — the works this piece cites, once each (ADR 0048).
+                A row goes to the work's next citation; its count of missing
+                facts opens the work in the citing sheet, where a missing year
+                is fixed once, for every note that cites it. */
+            }
+            <section class="lf-sources" aria-labelledby="ws-sources-h" data-lf-sources hidden>
+              <p id="ws-sources-h" class="lf-sources-h">
+                <span>Sources</span><span class="lf-sources-n" data-lf-sources-n></span>
+              </p>
+              <ul class="lf-sources-list" data-lf-sources-list></ul>
+            </section>
           </div>
         </nav>
         <div
@@ -685,6 +724,9 @@ const { subjects, constellations = [] } = Astro.props;
 
 <PublishDialog formId="ws-form" subjectNames={subjects} />
 <LinkDialog id="ws-link-dialog" />
+<CiteSheet people={citeLibrary.people} />
+<NoteDialog />
+<script is:inline type="application/json" id="ws-cite-library" set:html={citeJson} />
 <AltTextDialog id="ws-alt-dialog" />
 
 <script>

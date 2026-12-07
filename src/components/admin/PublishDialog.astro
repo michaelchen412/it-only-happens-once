@@ -77,8 +77,9 @@ const { formId, subjectNames } = Astro.props;
       /* Preflight (docs/plans/06) — instruments, never gates. It borrows the
         constellation composer's grammar exactly, so the two rooms feel like one
         building: the number is always a neutral chip, the judgement is one
-        off-band hint line, and NOTHING here can stop Publish. If a signal ever
+        off-band hint line, and nothing here can stop Publish. If a signal ever
         turns red or disables the button, this has become the wrong feature.
+        (The one gate, below, is not a signal: it is a broken page.)
 
         Writing only, for now: a quote has almost no way to be incomplete, and
         four permanently-green chips would just teach you to stop reading them. */
@@ -109,6 +110,14 @@ const { formId, subjectNames } = Astro.props;
       </div>
       <p id="pf-hint" hidden class="admin-hint"></p>
     </div>
+
+    {
+      /* The one gate (ADR 0048 · decision 6): a citation no Library work has
+        would print a hole where its note is. Not an instrument, so not in the
+        preflight's line above — its own alert, there from the moment the
+        dialog opens. */
+    }
+    <p id="pf-cites" hidden role="alert" tabindex="-1" class="admin-alert"></p>
 
     <p id="dialog-error" hidden role="alert" class="admin-alert"></p>
 

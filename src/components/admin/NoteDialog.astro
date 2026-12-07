@@ -1,0 +1,48 @@
+---
+/*
+  NoteDialog — write one note, from the writing sheet (ADR 0048; plan 47 ·
+  C3). Opened by the toolbar's Note, by typing `^[`, and by a note's chip.
+  Driven by `scripts/note-dialog.ts`.
+
+  ITS OWN SMALL EDITOR, IN A QUOTE'S REGISTER (`mountMiniEditor`): bold,
+  italic, and a citation; no headings, no lists, and ONE paragraph, because a
+  note in the line is a sentence or a few — `^[…]` cannot cross a blank line.
+  Enter is Done; Shift+Enter breaks the line.
+
+  A DIALOG, NOT A SHEET: it holds one short field, like the link dialog, and
+  opens over the writing it belongs to rather than beside it.
+*/
+import { Icon } from 'astro-icon/components';
+---
+
+<dialog id="note-dialog" class="modal-dialog w-full max-w-lg" aria-labelledby="note-dialog-h">
+  <div class="flex flex-col gap-3 p-6 font-sans">
+    <h2 id="note-dialog-h" class="font-display text-xl" data-nd-h>Note</h2>
+    <div class="flex items-center gap-1" role="toolbar" aria-label="Formatting" data-nd-tools>
+      <button type="button" class="tt-btn font-bold" data-cmd="bold" aria-pressed="false" aria-label="Bold">B</button>
+      <button type="button" class="tt-btn italic" data-cmd="italic" aria-pressed="false" aria-label="Italic">I</button>
+      <span class="bg-base-300 mx-1 h-5 w-px"></span>
+      <button type="button" class="tt-btn" data-nd-cite title="Cite a work  ( [@ )" aria-label="Cite a work">
+        <Icon name="ph:books" class="mx-auto size-4" />
+      </button>
+    </div>
+    <div class="nd-field" data-nd-editor></div>
+    <p class="text-whisper text-xs">Enter is Done · Shift+Enter breaks the line</p>
+    <div class="flex items-center justify-between">
+      <button type="button" class="btn btn-ghost btn-sm text-error normal-case" hidden data-nd-remove>Remove</button>
+      <div class="ml-auto flex gap-2">
+        <button type="button" class="btn btn-ghost btn-sm normal-case" data-nd-cancel>Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm normal-case" data-nd-apply>Done</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<style>
+  .nd-field {
+    min-height: 5.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+  }
+</style>

@@ -87,8 +87,38 @@ breaks.**
    meta descriptions and read times are the author's sentences only; search
    keeps a note's words and drops a key (`lib/apparatus-syntax.ts`).
 
-The writing half — the citing sheet in the writing sheet, what publishing
-checks — is added to this record as it ships (phase C, step C3).
+10. **Written as chips, in the writing sheet** (`scripts/editor-apparatus.ts`).
+    A note and a citation are inline atoms in the editor — a pill the caret
+    steps over, a note numbered by a CSS counter so it renumbers itself — and
+    serialise back to the same Pandoc, so opening a piece writes nothing. The
+    toolbar's Note and Cite, or typing `^[` and `[@`, open them. A note is
+    written in its own small dialog (`NoteDialog`; one paragraph, bold, italic
+    and citations; Enter is Done); a citation in a sheet in the quote sheet's
+    grammar (`CiteSheet` — from what, where in it, what the reader will see,
+    and the work's facts under it). The rail lists the piece's Sources: each
+    work once, how often it is cited, what its facts lack, and a key no work
+    has.
+
+11. **Cite saves the work** (`works.save`, the one write path for a work). A
+    work made in the citing sheet, or one whose facts were changed there, is
+    Library data and is written on Cite; the citation itself is text, saved
+    with the piece.
+
+12. **Publishing refuses a key no work has, and warns of a thin work.** A
+    citation no work answers would print "No work in the Library is keyed …"
+    where its note should be — a hole, not a piece that could be fuller — so
+    the publish dialog says so the moment it opens and Publish waits; the
+    server refuses it on every path that publishes (`saveWriting` at
+    `published`, which "Save changes" on a live piece also is, and the
+    manager's bulk Publish). A work missing facts stays an instrument in the
+    preflight's hint line: its entry reads "n.d." where the date would be,
+    which is honest.
+
+13. **The proofreader is sent each note and citation as `¹`** — the mark a
+    reader sees there, one character for its one position in the document.
+    It never sees a key to "correct", and a fix whose span would cross a mark
+    is dropped, because applying it would replace the note with text. A
+    note's own words are not proofread.
 
 ## Alternatives that lost
 
@@ -102,6 +132,13 @@ checks — is added to this record as it ships (phase C, step C3).
   correcting a publisher would mean finding every piece that cites it.
 - **Rewriting bodies on merge.** It edits published text, bumps `updated_at`
   (a conflict copy in any open sheet), and still leaves saved versions broken.
+- **Publishing anyway, with a warning, for a key no work has.** The
+  preflight's rule is that nothing there is a gate, and it holds for every
+  measure of a piece's completeness. A missing work is not one: it is a
+  visible defect on the page, and the fix (choose the work) is one sheet away.
+- **The proofreader given a citation's short form** ("Aurelius, 2.1"), as the
+  plan first had it. Several characters standing for one position would
+  misplace every mark after it; the mark is what a reader sees anyway.
 - **Allowing the delete and leaving the hole.** `library-delete.ts` argues
   for allowing deletes of quoted or shelved works, and is right for those — a
   quote keeps its words and its line. A citation is a key in someone's

@@ -1,0 +1,124 @@
+/* Notes and citations in the writing sheet (ADR 0048; plan 47 · C3): the
+   chips in the line (`scripts/editor-apparatus.ts`) and the rail's Sources
+   (`scripts/writing-outline.ts`). Settled on the lab's writing bench. */
+
+/* A chip is quieter than a link and louder than text: sans, small, on a
+   faint wash — the writer must see at a glance that something sits there,
+   and a reader of the draft must still read the sentence through it. */
+.tiptap-doc {
+  counter-reset: lf-note;
+}
+.lf-chip {
+  display: inline-block;
+  max-width: 16em;
+  overflow: hidden;
+  vertical-align: -0.28em; /* an overflow box's baseline is its foot; this sets the words on the line's */
+  margin-inline: 0.12em;
+  padding: 0.02em 0.5em;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-primary) 11%, transparent);
+  font-family: var(--font-sans);
+  font-size: 0.7em;
+  line-height: 1.6;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* ⚠ ProseMirror's own sheet gives every non-editable node `white-space:
+   normal` at (0,2,0) — which a chip is — and a note's first words then
+   wrapped to three lines of pill in the middle of a sentence. */
+.tiptap-doc .lf-chip {
+  white-space: nowrap;
+}
+/* A note's number is a counter, so it renumbers itself as notes move. */
+.lf-chip--note {
+  counter-increment: lf-note;
+}
+.lf-chip--note::before {
+  content: counter(lf-note);
+  margin-inline-end: 0.45em;
+  font-weight: 600;
+  font-variant-numeric: lining-nums;
+  color: var(--color-primary);
+}
+.lf-chip--missing {
+  background: color-mix(in oklab, var(--color-warning) 16%, transparent);
+  color: var(--color-warning);
+}
+.lf-chip.ProseMirror-selectednode {
+  outline: 2px solid color-mix(in oklab, var(--color-primary) 70%, transparent);
+  outline-offset: 1px;
+}
+
+/* ── Sources, in the rail ──────────────────────────────────────────────── */
+.lf-rail[data-mode='find'] .lf-sources {
+  display: none;
+}
+.lf-sources {
+  margin-top: 1.25rem;
+  padding: 0.75rem 0.25rem 0 0.5rem;
+  border-top: 1px solid var(--color-base-300);
+}
+.lf-sources[hidden] {
+  display: none;
+}
+.lf-sources-h {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-whisper);
+}
+.lf-sources-list {
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.lf-src {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.lf-src-go {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  padding: 0.3rem 0;
+  text-align: left;
+}
+.lf-src-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 0.85rem;
+}
+.lf-src-go:hover .lf-src-title {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+}
+.lf-src-by {
+  font-size: 0.7rem;
+  color: var(--text-faint);
+}
+.lf-src--missing .lf-src-title {
+  font-family: var(--font-mono);
+  font-style: normal;
+  color: var(--color-warning);
+}
+.lf-src-facts {
+  flex-shrink: 0;
+  font-size: 0.7rem;
+  color: var(--text-faint);
+}
+.lf-src-facts:hover {
+  color: var(--color-base-content);
+}
+.lf-src-facts[data-lacking] {
+  color: var(--color-warning);
+}

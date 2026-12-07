@@ -1,0 +1,139 @@
+---
+/*
+  CiteSheet — cite a Library work, from the writing sheet (ADR 0048; plan 47 ·
+  C3). Opened by the toolbar's Cite, by typing `[@`, by a citation chip, and —
+  with its citation half hidden — by a work's row in the rail's Sources, to
+  fill in its facts. Driven by `scripts/cite-sheet.ts`.
+
+  IN THE QUOTE SHEET'S GRAMMAR (Michael, 2026-12-06, round three: *"same
+  editing experience as the normal workflow of attributing work, e.g.
+  creating a quote"*): "From what" is the quote sheet's own combo — a work the
+  Library has, or "＋ Add" — and "Where in it" is its locator. Under them, what
+  the reader will see (the note, and the Sources entry), and under that the
+  work's facts, as the Library's "Cited as" sheet holds them (`WorkFacts`).
+  No steps: one sheet, the citation over the work.
+
+  ⚠ CITE SAVES THE WORK (decision 5). A work made here, or one whose facts
+  were changed here, is written to the Library on Cite (`works.save`, the one
+  write path for a work) — Library data, like a constellation's tick. The
+  citation itself is text, and is saved with the piece.
+
+  A FOOTER, AS THE SONG SHEET HAS ONE (ADR 0032 names it the one justified
+  exception): one Cite commits two things — the citation and the work's
+  facts — so it belongs to the sheet, not to the end of either half.
+*/
+import EntityCombo from './EntityCombo.astro';
+import SheetHeader from './SheetHeader.astro';
+import WorkFacts from './WorkFacts.astro';
+
+interface Props {
+  /** The Library's people, for "Who made it". */
+  people: { id: string; name: string }[];
+}
+const { people } = Astro.props;
+---
+
+<dialog id="cite-sheet" class="drawer-dialog w-full max-w-2xl" aria-labelledby="cite-sheet-h">
+  <div class="flex h-full flex-col">
+    <SheetHeader titleId="cite-sheet-h" title="Cite a work" />
+    <div class="grow overflow-y-auto overscroll-contain">
+      <div class="flex flex-col gap-4 p-6 font-sans">
+        <p id="cite-sheet-error" hidden role="alert" class="admin-alert"></p>
+        <div class="flex flex-col gap-3" data-cs-citation>
+          <label class="f">
+            <span class="f__k">From what</span>
+            <EntityCombo
+              id="cite-sheet-work"
+              name="cite_work_name"
+              idName="cite_work_key"
+              noun="work"
+              label="From what"
+              placeholder="A title, or who made it"
+            />
+            <span class="f__h">The works this piece already cites come first.</span>
+          </label>
+          <label class="f">
+            <span class="f__k">Where in it</span>
+            <input autocomplete="off" data-cs-loc />
+            <span class="f__h">A page, a chapter, a time — exactly as you’d say it out loud.</span>
+          </label>
+        </div>
+        {
+          /* What the reader will see — the quote sheet's "Shows as / Behind
+            it", here the note and the Sources entry, in the house style. The
+            judgement happens on the sentence, not on the fields. */
+        }
+        <div class="cs-preview" aria-live="polite">
+          <div class="cs-row">
+            <span class="cs-row-k" data-cs-reads-k>Reads as</span>
+            <span class="cs-row-v" data-cs-reads></span>
+          </div>
+          <div class="cs-row">
+            <span class="cs-row-k">In Sources</span>
+            <span class="cs-row-v" data-cs-entry></span>
+          </div>
+          <p class="cs-missing" data-cs-missing></p>
+        </div>
+        <section class="cs-work" aria-labelledby="cite-sheet-work-h" data-cs-work hidden>
+          <h3 id="cite-sheet-work-h" class="sec__k">The work</h3>
+          <p class="f__h -mt-2">Every citation of it reads from these, in every piece. Saved to the Library on Cite.</p>
+          <WorkFacts id="cite-facts" people={people} />
+        </section>
+      </div>
+    </div>
+    <footer class="border-base-300 flex shrink-0 items-center gap-2 border-t px-6 py-3">
+      <button type="button" class="btn btn-ghost btn-sm text-error normal-case" hidden data-cs-remove>Remove</button>
+      <div class="ml-auto flex gap-2">
+        <button type="button" class="btn btn-ghost btn-sm normal-case" data-cs-cancel>Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm normal-case" data-cs-apply>Cite</button>
+      </div>
+    </footer>
+  </div>
+</dialog>
+
+<style>
+  .cs-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-base-300) 70%, transparent);
+    border-radius: var(--radius-field);
+    background: color-mix(in oklab, var(--color-base-200) 40%, transparent);
+    font-size: 0.875rem;
+  }
+  .cs-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+  .cs-row-k {
+    flex-shrink: 0;
+    width: 5.5rem;
+    font-size: 0.75rem;
+    color: var(--text-whisper);
+  }
+  .cs-row-v {
+    min-width: 0;
+    flex: 1;
+    font-family: var(--font-serif);
+    overflow-wrap: anywhere;
+  }
+  .cs-missing {
+    font-size: 0.75rem;
+    color: var(--color-warning);
+  }
+  .cs-missing:empty {
+    display: none;
+  }
+  .cs-work {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--color-base-300);
+  }
+  .cs-work[hidden] {
+    display: none;
+  }
+</style>

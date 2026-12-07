@@ -12,7 +12,8 @@ import { getSchema } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Image from '@tiptap/extension-image';
 import { Node } from '@tiptap/pm/model';
-import { blockTexts, countInDoc, documentText, locate, readsAs } from '../scripts/proofread-locate';
+import { blockTexts, countInDoc, documentText, locate, MARK, readsAs } from '../scripts/proofread-locate';
+import { apparatusNodes } from '../scripts/editor-apparatus';
 
 // Matches the composer's own extensions (rich-editor.ts), including
 // `inline: false` — which is exactly why images cannot shift inline positions.
@@ -131,5 +132,41 @@ describe('staleness', () => {
   it('does not read past the end of a shrunken document', () => {
     const range = locate(doc, 'thier')!;
     expect(readsAs(build([p(text('short'))]), range, 'thier')).toBe(false);
+  });
+});
+
+/*
+  A note or a citation is a chip — an inline atom — and reads as `¹`, the mark
+  a reader sees there (ADR 0048): one character for its one position, and not
+  the line break a leaf otherwise is, which put "from\n." mid-sentence.
+*/
+describe('a note or a citation in the text sent', () => {
+  const noop = () => {};
+  const withApparatus = getSchema([
+    StarterKit,
+    Image.configure({ inline: false, allowBase64: false }),
+    ...apparatusNodes({ works: new Map(), onEdit: noop, onCite: noop, onNote: noop }),
+  ]);
+  const cited = Node.fromJSON(withApparatus, {
+    type: 'doc',
+    content: [
+      p(
+        text('as Aurelius has it'),
+        { type: 'citation', attrs: { key: 'meditations', locator: '2.1' } },
+        text('. And thier'),
+        { type: 'note', attrs: { text: 'An aside.' } },
+        text(' hands.'),
+      ),
+    ],
+  });
+
+  it('is the mark a reader sees, never its key or its words', () => {
+    expect(documentText(cited)).toBe(`as Aurelius has it${MARK}. And thier${MARK} hands.`);
+  });
+
+  it('costs one position, so a fix after it is placed on its word', () => {
+    const range = locate(cited, 'thier')!;
+    expect(cited.textBetween(range.from, range.to)).toBe('thier');
+    expect(readsAs(cited, range, 'thier')).toBe(true);
   });
 });

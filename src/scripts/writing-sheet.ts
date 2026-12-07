@@ -100,6 +100,11 @@ import { wirePublishDialog } from './writing-publish-dialog';
 import { closeWithExit, openDialog } from './dialog-close';
 import { wireSheetDismiss } from './sheet-dismiss';
 import { onPage } from './page';
+import { apparatusNodes, redrawChips } from './editor-apparatus';
+import { citeStore, wireCiteSheet, type CiteSheet } from './cite-sheet';
+import { wireNoteDialog, type NoteDialog } from './note-dialog';
+import type { CiteLibrary } from '../lib/cite-works';
+import { missingFacts, type LibraryWork } from '../lib/work-types';
 
 /*
   ⚠ EVERY ARRIVAL, NOT ONCE (plan 24 · §9). Under `<ClientRouter />` a module
@@ -135,6 +140,18 @@ onPage((page) => {
   // ---- TipTap editor (WYSIWYG → Markdown) + toolbar + link/alt dialogs ----
   const askAlt = wireAltDialog(document.getElementById('ws-alt-dialog') as HTMLDialogElement);
 
+  /*
+    Notes and citations (ADR 0048; plan 47 · C3). The Library came with the
+    page (`WritingSheet.astro`); the chips read it by key, and the citing
+    sheet keeps it current as it saves a work. The sheets are wired once the
+    editor exists — the nodes call them through these two names.
+  */
+  const store = citeStore(
+    JSON.parse(document.getElementById('ws-cite-library')?.textContent || '{}') as CiteLibrary & { failed: boolean },
+  );
+  let cite: CiteSheet | null = null;
+  let notes: NoteDialog | null = null;
+
   const {
     editor,
     getMarkdown: editorMarkdown,
@@ -151,6 +168,13 @@ onPage((page) => {
     placeholder: 'Start writing…',
     content: '',
     ariaLabel: 'Article body',
+    // `^[…]` and `[@…]` as chips: typed, from the toolbar, or opened by a click.
+    extensions: apparatusNodes({
+      works: store.byKey,
+      onEdit: (kind, pos) => (kind === 'note' ? notes?.open(pos) : cite?.open(editor, pos)),
+      onCite: () => cite?.open(editor, null),
+      onNote: () => notes?.open(null),
+    }),
     // Images (docs/plans/03). Files are keyed on the FRAGMENT ID, not the slug:
     // ids are minted client-side before the row exists, so this works on a piece
     // that has never been saved, and a later rename never moves the files.
@@ -961,6 +985,22 @@ onPage((page) => {
     // ⚠ A GETTER. `savedStatus` moves while the dialog is open.
     currentStatus: () => savedStatus,
     selectTab: (key) => tabs.select(key),
+    // Every chapter's citations, by the key their work files under now (a kept
+    // key counts as its work), each work once.
+    citations: () => {
+      if (store.failed) return null;
+      const unknown = new Set<string>();
+      const works = new Map<string, LibraryWork>();
+      for (const c of outline.citations()) {
+        const w = store.byKey.get(c.key);
+        if (w) works.set(w.key, w);
+        else unknown.add(c.key);
+      }
+      const thin = [...works.values()]
+        .map((w) => ({ title: w.item.title || w.key, lacks: missingFacts(w) }))
+        .filter((w) => w.lacks.length);
+      return { unknown: [...unknown], thin };
+    },
   });
 
   // ---- notes: one step up the pipeline (note → draft) ----
@@ -1117,6 +1157,55 @@ onPage((page) => {
       pfReset(); // a mark from the last chapter must not sit on this one
       renderCount();
     },
+    sources: { works: store.byKey, openFacts: (key) => cite?.openFacts(key, editor) },
+  });
+
+  // ---- notes and citations (ADR 0048; plan 47 · C3) ----
+  cite = wireCiteSheet({
+    store,
+    counts() {
+      const counts = new Map<string, number>();
+      for (const c of outline.citations()) {
+        const key = store.byKey.get(c.key)?.key ?? c.key;
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      return counts;
+    },
+    citedBefore(key, ed, pos) {
+      // A citation in a note is placed where its note is.
+      const there = ed === editor ? (pos ?? editor.state.selection.from) : (notes?.at() ?? editor.state.selection.from);
+      const part = outline.here();
+      return outline
+        .citations()
+        .some(
+          (c) =>
+            (store.byKey.get(c.key)?.key ?? c.key) === key && (c.part < part || (c.part === part && c.pos < there)),
+        );
+    },
+    onSaved() {
+      // The chips say what the work now says, in the essay and in an open note.
+      redrawChips(editor.view, store.byKey);
+      const noteEd = notes?.editor();
+      if (noteEd) redrawChips(noteEd.view, store.byKey);
+      outline.drawSources();
+    },
+  });
+  if (cite) notes = wireNoteDialog({ page, editor, store, cite });
+  // The two toolbar buttons — the sheet's own, beside the shared toolbar's.
+  sheet
+    .querySelectorAll<HTMLButtonElement>('[data-ws-cmd]')
+    .forEach((b) =>
+      b.addEventListener('click', () => (b.dataset.wsCmd === 'note' ? notes?.open(null) : cite?.open(editor, null))),
+    );
+  // A chip pressed opens it — the image's alt-text pattern: the position is
+  // read from the chip before any dialog moves focus.
+  document.getElementById('ws-editor')!.addEventListener('click', (e) => {
+    const chip = (e.target as HTMLElement).closest<HTMLElement>('[data-cite], [data-note]');
+    if (!chip) return;
+    const pos = editor.view.posAtDOM(chip, 0);
+    if (pos < 0) return;
+    if (chip.hasAttribute('data-note')) notes?.open(pos);
+    else cite?.open(editor, pos);
   });
 
   /*

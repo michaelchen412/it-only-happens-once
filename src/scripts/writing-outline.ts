@@ -80,6 +80,8 @@ import {
 import { freshState, join, reshaped, split, textOf, topLevel, type Part } from './editor-chapters';
 import { serializeFragment } from './editor-markdown';
 import type { PageScope } from './page';
+import { chipName, missingFacts, type LibraryWork } from '../lib/work-types';
+import { citationsIn } from './editor-apparatus';
 
 /** How readers get a piece — and the view the sheet holds it in. The `reader_format` column. */
 export type ReaderFormat = 'whole' | 'chapters';
@@ -110,6 +112,17 @@ export interface WritingOutline {
   page(): unknown;
   /** Whether the piece could be held a chapter at a time — two top-level headings or more. */
   canChapter(): boolean;
+  /**
+   * Every citation in the piece, in reading order — each chip, and each one
+   * written inside a note (at the note's place) — in every chapter, not only
+   * the one in the editor. `part` is the chapter, or -1 when the editor holds
+   * the whole piece. What the citing sheet and the Sources count (ADR 0048).
+   */
+  citations(): { key: string; pos: number; part: number }[];
+  /** The chapter in the editor, or -1 when it holds the whole piece. */
+  here(): number;
+  /** The works changed (a save in the citing sheet): say what Sources says now. */
+  drawSources(): void;
 }
 
 interface Deps {
@@ -128,6 +141,11 @@ interface Deps {
   onFormat: (format: ReaderFormat) => Promise<boolean>;
   /** Another chapter is in the editor: anything marked on the last one is stale. */
   onTurn: () => void;
+  /**
+   * The rail's Sources (ADR 0048): the Library by key, as the chips read it,
+   * and the way to a work's facts — the citing sheet, facts only.
+   */
+  sources: { works: Map<string, LibraryWork>; openFacts: (key: string) => void };
 }
 
 const BLOCK_NAMES: Record<string, string> = {
@@ -140,7 +158,16 @@ const BLOCK_NAMES: Record<string, string> = {
   horizontalRule: 'the divider',
 };
 
-export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFormat, onTurn }: Deps): WritingOutline {
+export function wireWritingOutline({
+  page,
+  sheet,
+  editor,
+  scroller,
+  onEdit,
+  onFormat,
+  onTurn,
+  sources,
+}: Deps): WritingOutline {
   const $ = <T extends Element>(sel: string) => sheet.querySelector<T>(sel)!;
   const railEl = $<HTMLElement>('#ws-outline');
   const tree = $<HTMLOListElement>('[data-lf-tree]');
@@ -202,6 +229,100 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
    */
   const railShown = () => !docPanel.hidden && railEl.offsetParent !== null;
 
+  // ── Sources: the works the piece cites (ADR 0048) ──────────────────────
+  const srcBox = $<HTMLElement>('[data-lf-sources]');
+  const srcList = $<HTMLUListElement>('[data-lf-sources-list]');
+  const srcN = $<HTMLElement>('[data-lf-sources-n]');
+  let srcDrawn = '';
+
+  /** Every citation, in reading order, across the chapters too. */
+  function allCitations(): { key: string; pos: number; part: number }[] {
+    if (view !== 'chapter') return citationsIn(editor.state.doc).map((c) => ({ ...c, part: -1 }));
+    return parts.flatMap((p, k) =>
+      citationsIn(k === active ? editor.state.doc : p.doc).map((c) => ({ ...c, part: k })),
+    );
+  }
+
+  /**
+   * Draw the Sources — each work once, by its own key (a key a merge left
+   * counts as its work), with how often it is cited and what its facts still
+   * lack. Redrawn only when what it says has changed: this runs on every
+   * keystroke's refresh. Returns how many works are cited.
+   */
+  function drawSources(): number {
+    const counts = new Map<string, number>();
+    for (const c of allCitations()) {
+      const key = sources.works.get(c.key)?.key ?? c.key;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const rows = [...counts].map(([key, n]) => ({ key, n, w: sources.works.get(key) }));
+    const sig = JSON.stringify(rows.map((r) => [r.key, r.n, r.w ? missingFacts(r.w) : 0, r.w?.item.title]));
+    if (sig === srcDrawn) return rows.length;
+    srcDrawn = sig;
+    srcBox.hidden = !rows.length;
+    srcN.textContent = rows.length ? String(rows.length) : '';
+    srcList.replaceChildren(
+      ...rows.map(({ key, n, w }) => {
+        const li = document.createElement('li');
+        li.className = `lf-src${w ? '' : ' lf-src--missing'}`;
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.className = 'lf-src-go';
+        go.dataset.srcGo = key;
+        go.title = 'Go to its next citation';
+        const title = document.createElement('span');
+        title.className = 'lf-src-title';
+        title.textContent = w ? w.item.title || key : `@${key}?`;
+        const by = document.createElement('span');
+        by.className = 'lf-src-by';
+        by.textContent = [
+          w ? chipName(w.item) : 'No work has this key',
+          n === 1 ? 'cited once' : `cited ${n} times`,
+        ].join(' · ');
+        go.append(title, by);
+        li.append(go);
+        if (w) {
+          const lacks = missingFacts(w);
+          const facts = document.createElement('button');
+          facts.type = 'button';
+          facts.className = 'lf-src-facts';
+          facts.dataset.srcFacts = key;
+          facts.toggleAttribute('data-lacking', lacks.length > 0);
+          facts.textContent = lacks.length ? `${lacks.length} missing` : 'Facts';
+          facts.title = lacks.length ? `Missing: ${lacks.join(', ')} — fill them in` : 'Its facts';
+          li.append(facts);
+        }
+        return li;
+      }),
+    );
+    return rows.length;
+  }
+  srcList.addEventListener('click', (e) => {
+    const t = e.target as HTMLElement;
+    const facts = t.closest<HTMLElement>('[data-src-facts]');
+    if (facts) return sources.openFacts(facts.dataset.srcFacts!);
+    const go = t.closest<HTMLElement>('[data-src-go]');
+    if (go) goToCitation(go.dataset.srcGo!);
+  });
+
+  /** The next citation of `key` after the caret, wrapping — into another chapter if that is where it is. */
+  function goToCitation(key: string) {
+    const of = () => allCitations().filter((c) => (sources.works.get(c.key)?.key ?? c.key) === key);
+    const part = view === 'chapter' ? active : -1;
+    const from = editor.state.selection.from;
+    let next = of().find((c) => c.part > part || (c.part === part && c.pos > from)) ?? of()[0];
+    if (!next) return;
+    if (next.part !== part && !turnTo(next.part)) {
+      // The book was cut again on the way: find it in the new arrangement.
+      next = of().find((c) => c.part === active) ?? next;
+    }
+    if (view === 'chapter' && next.part !== active) return;
+    if (inFocus && !inRange(next.pos)) focusOn(focusAt(ownOutline(), next.pos, focusLevel));
+    editor.chain().setNodeSelection(next.pos).run();
+    editor.view.focus();
+    (editor.view.nodeDOM(next.pos) as HTMLElement | null)?.scrollIntoView({ block: 'center' });
+  }
+
   // ── Derive, draw, mark ──────────────────────────────────────────────────
   let frame = 0;
   function schedule() {
@@ -219,6 +340,7 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
     entries = outlineAll();
     renderOutline(tree, entries);
     addGrips();
+    const cited = drawSources();
     /*
       ⚠ NO HEADINGS, NO COLUMN — NOT EVEN A HINT. The lab's first build said
       "No headings yet. Add one with H2 or H3…" in the margin, and the control
@@ -228,7 +350,9 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
       The column arrives with the first heading, and the sheet widens to make
       room for it rather than taking it from the text (writing-outline.css).
     */
-    sheet.dataset.outline = entries.length ? 'some' : 'none';
+    // …or with the first citation: Sources is the rail's too, and most
+    // pieces that cite have no headings.
+    sheet.dataset.outline = entries.length || cited ? 'some' : 'none';
     nameIt();
     allBtn.hidden = !entries.some((e) => e.kids);
     railEl.toggleAttribute('data-flat', allBtn.hidden);
@@ -1400,6 +1524,12 @@ export function wireWritingOutline({ page, sheet, editor, scroller, onEdit, onFo
     },
     canChapter() {
       return view === 'chapter' ? parts.length > 1 : tops() >= 2;
+    },
+    citations: allCitations,
+    here: () => (view === 'chapter' ? active : -1),
+    drawSources() {
+      srcDrawn = '';
+      schedule();
     },
     opened() {
       /*

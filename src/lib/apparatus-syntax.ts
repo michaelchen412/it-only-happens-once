@@ -7,7 +7,9 @@
 //
 // ⚠ NO IMPORTS, ON PURPOSE. This is read by the renderer (`apparatus.ts`), by
 // every plain-text consumer (`markdown.ts`'s `toPlainText` — ledes, RSS, read
-// time — and search's `toPlain`), and by the browser. `lib/markdown.ts` imports
+// time — and search's `toPlain`), and by the browser: the writing sheet's
+// nodes (`scripts/editor-apparatus.ts`) tokenize by `citeAt` and `noteAt`, so
+// what the editor reads as a citation is what the page does. `lib/markdown.ts` imports
 // it, so it must not import `markdown.ts` back.
 
 export type Found =
@@ -21,6 +23,19 @@ export type Found =
   keys by the same rule.
 */
 const CITE = /^\[@([A-Za-z0-9_](?:[A-Za-z0-9_]|[:.#$%&+?<>~/-](?=[A-Za-z0-9_]))*)(?:,\s*([^\]\n]*?))?\s*\]/;
+
+/** The citation `src` starts with — `[@key]` or `[@key, locator]` — or null. The editor's tokenizer asks this. */
+export function citeAt(src: string): { raw: string; key: string; locator: string } | null {
+  const m = CITE.exec(src);
+  return m ? { raw: m[0], key: m[1], locator: (m[2] ?? '').trim() } : null;
+}
+
+/** The note `src` starts with — `^[…]`, brackets nesting — or null. The editor's tokenizer asks this. */
+export function noteAt(src: string): { raw: string; text: string } | null {
+  if (!src.startsWith('^[')) return null;
+  const end = closing(src, 1);
+  return end > 0 ? { raw: src.slice(0, end), text: src.slice(2, end - 1).trim() } : null;
+}
 
 /** The index just past the `]` that closes the `[` at `open`, or -1. Escapes and nesting respected. */
 function closing(src: string, open: number): number {
@@ -79,10 +94,10 @@ export function findApparatus(src: string): Found[] {
       continue;
     }
     if (c === '[' && src[i + 1] === '@') {
-      const m = CITE.exec(src.slice(i));
+      const m = citeAt(src.slice(i));
       if (m) {
-        out.push({ kind: 'cite', start: i, end: i + m[0].length, key: m[1], locator: (m[2] ?? '').trim() });
-        i += m[0].length - 1;
+        out.push({ kind: 'cite', start: i, end: i + m.raw.length, key: m.key, locator: m.locator });
+        i += m.raw.length - 1;
       }
     }
   }
@@ -119,4 +134,17 @@ export function stripApparatus(md: string, keep: 'text' | 'words' = 'text'): str
     else if (keep === 'words') out += ` ${stripApparatus(f.text, 'words')} `;
   }
   return out + md.slice(at);
+}
+
+/**
+ * Why a piece citing `keys` (each a key no work has) is not published — said
+ * the same by the publish dialog, before you press, and by the server, which
+ * refuses on every path that publishes (ADR 0048 · decision 6).
+ */
+export function unknownKeysLine(keys: string[]): string {
+  const named = keys.map((k) => `@${k}`);
+  const list = named.length > 1 ? `${named.slice(0, -1).join(', ')} or ${named.at(-1)}` : named[0];
+  return keys.length > 1
+    ? `No work in the Library is keyed ${list} — readers would find holes where those notes are. Choose each work (the rail’s Sources lists them), or take the citations out.`
+    : `No work in the Library is keyed ${list} — readers would find a hole where its note is. Choose the work (the rail’s Sources lists it), or take the citation out.`;
 }

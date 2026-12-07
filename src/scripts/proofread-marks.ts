@@ -22,7 +22,7 @@ import { Extension } from '@tiptap/core';
 import type { Editor } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { countInDoc, locate, readsAs } from './proofread-locate';
+import { countInDoc, locate, MARK, readsAs } from './proofread-locate';
 
 export interface PendingFix {
   before: string;
@@ -114,6 +114,8 @@ export function proofreadHandle(editor: Editor): ProofreadHandle {
         // there is no user-facing story that makes "stale" legible, and a mark
         // on the wrong word costs more than a missing mark.
         if (countInDoc(editor.state.doc, fix.before) !== 1) continue;
+        // A span through a note's mark would replace the note with text (`MARK`).
+        if (fix.before.includes(MARK)) continue;
         const range = locate(editor.state.doc, fix.before);
         if (!range) continue;
         const id = `pf${(seq += 1)}`;

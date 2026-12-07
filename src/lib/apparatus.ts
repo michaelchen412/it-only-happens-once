@@ -252,6 +252,21 @@ export async function worksFor(
 }
 
 /**
+ * The keys `md` cites that no work has — not by its slug, and not by a key a
+ * merged work kept. What publishing refuses (ADR 0048 · decision 6): a reader
+ * would find "No work in the Library is keyed …" where the note should be.
+ * Throws when the Library cannot be read, as `worksFor` does — refusing to
+ * publish then is right; publishing unchecked is not.
+ */
+export async function unknownKeys(sb: DB, md: string): Promise<string[]> {
+  const keys = citedKeys(findApparatus(md));
+  if (!keys.length) return [];
+  const { works, aliases } = await worksFor(sb, keys);
+  const have = new Set(works.map((w) => w.key));
+  return keys.filter((k) => !have.has(k) && !aliases.has(k));
+}
+
+/**
  * The piece as a reader gets it: its notes and citations resolved into its
  * body, and each note's HTML on `notes`. Idempotent — an item that has been
  * through here carries `notes` (empty when it has none), and is returned as

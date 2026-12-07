@@ -5,8 +5,8 @@
 // pinned by `lab-apparatus.test.ts`'s goldens (Chicago, by citeproc).
 import { describe, expect, it, vi } from 'vitest';
 import * as csl from '../lib/csl';
-import { apparatus, dressReading, withApparatus, worksFor } from '../lib/apparatus';
-import { findApparatus, hasApparatus, stripApparatus } from '../lib/apparatus-syntax';
+import { apparatus, dressReading, unknownKeys, withApparatus, worksFor } from '../lib/apparatus';
+import { findApparatus, hasApparatus, stripApparatus, unknownKeysLine } from '../lib/apparatus-syntax';
 import { essayPage, readingHtml } from '../lib/chapter-page';
 import { excerpt, readingMinutes, renderMarkdown, toPlainText } from '../lib/markdown';
 import { toPlain } from '../lib/search-highlight';
@@ -205,6 +205,34 @@ describe('resolving, where a piece is loaded', () => {
     expect(await withApparatus({ from: spy } as never, once)).toBe(once);
     expect(spy).not.toHaveBeenCalled();
     expect(asked).toHaveLength(1);
+  });
+});
+
+describe('what publishing refuses (decision 6)', () => {
+  const lib = () =>
+    fakeDb({
+      works: [MEDITATIONS_ROW],
+      work_aliases: [{ slug: 'marcus-meditations', works: MEDITATIONS_ROW }],
+    });
+
+  it('a key no work has — in the line or inside a note — and not a key a merge kept', async () => {
+    const md = 'A [@meditations]. B [@marcus-meditations, 2]. C.^[See [@nobody, 4].] D [@ghost].';
+    expect(await unknownKeys(lib().db, md)).toEqual(['nobody', 'ghost']);
+  });
+
+  it('asks nothing of a body that cites nothing', async () => {
+    const { db, asked } = lib();
+    expect(await unknownKeys(db, 'Plain.^[An aside.]')).toEqual([]);
+    expect(asked).toEqual([]);
+  });
+
+  it('cannot read the Library, so cannot say — it throws rather than publish unchecked', async () => {
+    await expect(unknownKeys(fakeDb({}, 'works').db, 'A [@meditations].')).rejects.toThrow(/could not read/i);
+  });
+
+  it('says each key once, as it is written', () => {
+    expect(unknownKeysLine(['ghost'])).toMatch(/^No work in the Library is keyed @ghost — readers would find a hole/);
+    expect(unknownKeysLine(['a', 'b', 'c'])).toContain('keyed @a, @b or @c — readers would find holes');
   });
 });
 
