@@ -84,25 +84,40 @@ export interface PageScope {
 }
 
 /**
- * Run `boot` on first load and after every client-side arrival.
+ * Run `boot` for the document this module arrived with, and again after every
+ * client-side arrival.
  *
- * ⚠ IT IS NOT ALSO CALLED DIRECTLY, and that is not an oversight: `astro:page-load`
- * fires on the initial document load too ("Runs on both initial page load and
- * every subsequent navigation"). Calling `boot()` beside this would double every
- * binding on the very first page — the accumulate bug, introduced by the thing
- * meant to fix it.
+ * ⚠ THE FIRST BOOT IS NOW, NOT AT `astro:page-load` (2026-12-07). That event
+ * does fire for the initial document — but the router fires it from the
+ * window `load` event (`addEventListener("load", onPageLoad)` in its source),
+ * which waits for every preloaded font and every eager image. So on a cold
+ * load every boot in the building ran well after the page was on screen: the
+ * timestamps turned "December 3" into "Thursday" late enough to see, a
+ * remembered contents rail opened after the essay had painted centred, and
+ * the search control was a plain link until the portrait finished
+ * downloading. A module runs after the document is parsed, which is the
+ * earliest moment its elements exist; that is when the first boot happens.
  *
- * ⚠ AND IT IS SAFE ON A PAGE THE SCRIPT DOES NOT BELONG TO. Once loaded, a
- * module stays loaded for the life of the document, so its boot fires on every
- * arrival anywhere in the building. Every boot therefore has to start by looking
- * for its own elements and returning when they are absent — which is the
- * `if (!el) return` that most of these scripts already had as a module-scope
- * guard, now doing a second job.
+ * ⚠ AND THE `page-load` THAT ANNOUNCES THAT SAME DOCUMENT IS SKIPPED, ONCE.
+ * Booting twice on the first page is the accumulate bug this file exists to
+ * prevent. The skip is narrow on purpose: it applies only while no swap has
+ * happened since the boot (`astro:after-swap` cancels it), so a navigation's
+ * page-load — including blog-feed's search, which swaps without a new body —
+ * can never be the one swallowed. A module first executed on a SWAPPED-IN page
+ * runs during the router's `runScripts`, after its after-swap and before its
+ * page-load, and is covered by the same rule.
+ *
+ * ⚠ IT IS SAFE ON A PAGE THE SCRIPT DOES NOT BELONG TO. Once loaded, a module
+ * stays loaded for the life of the document, so its boot fires on every
+ * arrival anywhere in the building. Every boot therefore has to start by
+ * looking for its own elements and returning when they are absent — which is
+ * the `if (!el) return` that most of these scripts already had as a
+ * module-scope guard, now doing a second job.
  */
 export function onPage(boot: (page: PageScope) => void): void {
   let bin: (() => void)[] = [];
 
-  document.addEventListener('astro:page-load', () => {
+  const arrive = () => {
     // Leaving happens first, and it happens even if the last boot threw —
     // otherwise one bad arrival leaks its listeners for the rest of the session.
     for (const undo of bin) {
@@ -130,5 +145,25 @@ export function onPage(boot: (page: PageScope) => void): void {
     };
 
     boot(page);
+  };
+
+  /** The page-load still owed for the document booted below — skipped, once. */
+  let announced = false;
+  document.addEventListener('astro:after-swap', () => (announced = false));
+  document.addEventListener('astro:page-load', () => {
+    if (announced) {
+      announced = false;
+      return;
+    }
+    arrive();
   });
+
+  const first = () => {
+    announced = true;
+    arrive();
+  };
+  // A module script runs after parsing, so this is `now` in practice; the
+  // branch is for a caller that is not a module.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', first, { once: true });
+  else first();
 }

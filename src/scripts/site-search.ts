@@ -171,4 +171,9 @@ addEventListener('keydown', (e) => {
   live.sheet.open ? void live.close() : live.open();
 });
 
+// Now, for the document this module arrived with — `astro:page-load` for the
+// first document waits for the window `load` event, and until then the ⌕ was
+// a plain link that left for /blog (see `onPage` in page.ts for the same
+// finding). The `ssWired` flag makes the page-load that follows a no-op.
+wire();
 document.addEventListener('astro:page-load', wire);

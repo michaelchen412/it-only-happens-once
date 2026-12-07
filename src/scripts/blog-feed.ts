@@ -17,6 +17,7 @@
 //     the way back from a piece's own page).
 import { navigate } from 'astro:transitions/client';
 import { MIN_SEARCH } from '../lib/search-highlight';
+import { renderTimestamps } from './timestamp';
 import { NAV_FEED_SEARCH } from '../lib/nav-info';
 import { initFeedReturn, markSettled, savedSpot, scrollToSpot, stamp, takeIntent } from './feed-return';
 
@@ -99,7 +100,11 @@ function appendPage(list: HTMLElement, page: Page) {
   for (const node of page.nodes) {
     const slug = slugOf(node);
     if (slug && seen.has(slug)) continue;
-    list.append(node.cloneNode(true));
+    const card = node.cloneNode(true) as Element;
+    list.append(card);
+    // In the reader's calendar, like page 1: a card that arrives after the
+    // page-load carries the server's spelling ("December 3") until told.
+    renderTimestamps(card);
   }
 }
 
