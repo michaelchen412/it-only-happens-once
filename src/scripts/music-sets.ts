@@ -15,6 +15,7 @@
 // asked and the measurements behind it. Two of the four candidates need a tap
 // behaviour that CSS cannot express; the rest of this file is unchanged and the
 // desktop layout is not in question.
+import { claimHistoryMoves } from './history-gate';
 import { lockScroll, unlockScroll } from './scroll-lock';
 import { focusTracker, isTouch, nearest, type FocusTracker } from './focus-mode';
 
@@ -96,6 +97,29 @@ let active: {
 } | null = null;
 
 let delegatesBound = false;
+
+/*
+  The address this room last stood at — what a `popstate` is moving AWAY from,
+  which the event itself does not say. Written wherever the URL moves: a
+  page-load, a tap's push, a close's replace, and every history move.
+*/
+let lastHref = '';
+
+/**
+ * Is a history move from `from` to the current address one this room owns —
+ * the same pathname, the same query apart from `set`?
+ */
+function withinRoom(from: string): boolean {
+  if (!from) return false;
+  const a = new URL(from);
+  const b = new URL(location.href);
+  if (a.pathname !== b.pathname) return false;
+  a.searchParams.delete('set');
+  b.searchParams.delete('set');
+  a.searchParams.sort();
+  b.searchParams.sort();
+  return a.search === b.search;
+}
 
 /**
  * The room element currently holding a scroll lock, so it can be released by
@@ -181,6 +205,7 @@ let apiRequested = false;
  * own call plus the first `astro:page-load`) does not.
  */
 export function wireMusicSets(): void {
+  lastHref = location.href; // every arrival, router or reload, is the room's new "from"
   const detail = document.getElementById('set-detail');
   const slot = document.getElementById('set-embed-slot');
   const frame = document.getElementById('set-embed-frame');
@@ -631,7 +656,11 @@ export function wireMusicSets(): void {
     closeIntent: () => {
       const url = new URL(location.href);
       url.searchParams.delete('set');
-      history.replaceState(null, '', url);
+      // `history.state`, NOT `null` — Reader.astro's rule (2026-11-09): a null
+      // entry is one the router ignores for good, so a Back that later lands
+      // on it from another page would change the address and nothing else.
+      history.replaceState(history.state, '', url);
+      lastHref = location.href;
       closeSheet();
     },
   };
@@ -715,25 +744,27 @@ function bindDelegates(): void {
       */
       if (new URLSearchParams(location.search).get('set') !== slug) {
         const base = active.base;
-        history.pushState({ set: slug }, '', `${base}${base.includes('?') ? '&' : '?'}set=${encodeURIComponent(slug)}`);
+        /*
+          ⚠ THE ROUTER'S OWN STATE, CARRIED ACROSS — not `{ set }` alone. The
+          router reads `index` off every entry it is asked to traverse, and an
+          entry without one left its history index `undefined` (so every later
+          Back/Forward guessed its direction from NaN). Copying the entry we
+          are standing on keeps the room's entries at the room's index; a Back
+          that lands here from ANOTHER page is then an ordinary router
+          traverse to `/listening?set=…`, which renders that set.
+        */
+        history.pushState(
+          { ...(history.state ?? {}), set: slug },
+          '',
+          `${base}${base.includes('?') ? '&' : '?'}set=${encodeURIComponent(slug)}`,
+        );
+        lastHref = location.href;
       }
       if (slug !== active.currentSlug()) active.render(slug);
       active.afterTap();
     },
     true,
   );
-
-  // A set is a place you can send someone — and a place you can leave.
-  window.addEventListener('popstate', () => {
-    if (!active) return;
-    const slug = new URLSearchParams(location.search).get('set') ?? '';
-    if (active.data[slug] && slug !== active.currentSlug()) active.render(slug);
-    // ⚠ UNCONDITIONALLY, not only when the set is gone. The URL is the sheet's
-    // state, so every move through history has to be re-derived — back to a
-    // bare `/listening` closes it, forward to a `?set=` opens it again, and a
-    // move between two sets leaves it open while the pane swaps underneath.
-    active.onLeave();
-  });
 
   /*
     ⚠ ESCAPE, BECAUSE A SHEET THAT TRAPS YOU IS THE ONE THING ADR 0032 REFUSES.
@@ -753,6 +784,39 @@ function bindDelegates(): void {
     if (!active.sheetOpen()) return;
     active.closeIntent();
   });
+
+  /*
+    A set is a place you can send someone — and a place you can leave.
+
+    ⚠ CLAIMED BEFORE THE ROUTER, AND ONLY FOR A MOVE INSIDE THIS ROOM
+    (2026-12-07). The ClientRouter also answers `popstate`, and it compares
+    path AND query: `/listening?set=a` → `/listening` is, to it, a move
+    between two pages — measured in production, Back refetched the room,
+    swapped the body and reloaded the embed. `scripts/history-gate.ts` has
+    the whole argument, including why this is not a capture listener.
+
+    Mine = same pathname, same query apart from `set`. Every other move (Back
+    to /blog, Forward onto this room from another page) stays the router's.
+  */
+  claimHistoryMoves(() => {
+    const from = lastHref;
+    lastHref = location.href;
+    if (!active || !withinRoom(from)) return false;
+    onRoomMove();
+    return true;
+  });
+}
+
+/** Back/Forward between two of this room's own addresses: re-derive from the URL. */
+function onRoomMove(): void {
+  if (!active) return;
+  const slug = new URLSearchParams(location.search).get('set') ?? '';
+  if (active.data[slug] && slug !== active.currentSlug()) active.render(slug);
+  // ⚠ UNCONDITIONALLY, not only when the set is gone. The URL is the sheet's
+  // state, so every move through history has to be re-derived — back to a
+  // bare `/listening` closes it, forward to a `?set=` opens it again, and a
+  // move between two sets leaves it open while the pane swaps underneath.
+  active.onLeave();
 }
 
 // ⚠ THE RE-INIT, AND IT LIVES HERE RATHER THAN IN THE PAGE. `/music` still

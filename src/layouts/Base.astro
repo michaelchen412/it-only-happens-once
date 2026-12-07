@@ -94,6 +94,23 @@ const { title = 'It Only Happens Once', description, transitions = false, image,
         // escape an is:inline script in <head> would cost them the page.
       } catch {}
     </script>
+    {
+      /* The history gate — see scripts/history-gate.ts. ⚠ A CLASSIC INLINE
+        SCRIPT, AND THAT IS THE WHOLE POINT: it runs during parsing, before
+        the ClientRouter's module, so its `popstate` listener is the first one
+        registered — and at the window target, registration order is the
+        order listeners run. A room that claims a move stops it here, before
+        the router can turn it into a page navigation. Guarded, because a
+        head script must never install a second copy of itself. */
+    }
+    <script is:inline>
+      if (!window.__popGates) {
+        window.__popGates = [];
+        addEventListener('popstate', (e) => {
+          for (const gate of window.__popGates) if (gate(e)) return e.stopImmediatePropagation();
+        });
+      }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="generator" content={Astro.generator} />

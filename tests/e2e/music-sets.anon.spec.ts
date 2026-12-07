@@ -121,4 +121,41 @@ test.describe('the sets pane', () => {
     await expect(page).toHaveURL(/\/listening\?/);
     await expect(page.locator(SLOT)).toHaveClass(/is-ready/, REVEAL);
   });
+
+  /*
+    ⚠ BACK INSIDE THE ROOM IS THE ROOM'S, NOT THE ROUTER'S (2026-12-07). The
+    router compares path AND query, so `?set=a` → `/listening` was a move
+    between two PAGES to it: Back refetched the room, swapped the body, ran the
+    fade and reloaded the embed — measured in production, on the gesture a
+    phone reader uses to close the sheet. `scripts/history-gate.ts` is the fix;
+    this asks the two questions that tell a swap from an in-place move: did the
+    router start a navigation, and is <body> still the same element?
+  */
+  test('Back and Forward between sets stay in place — no router navigation, no swap', async ({ page }) => {
+    await page.goto('/blog');
+    await cross(page, TO_LISTENING);
+    await expect(page).toHaveURL(/\/listening$/);
+    const sets = page.locator('[data-set]:visible');
+    test.skip((await sets.count()) === 0, 'no sets published');
+
+    await page.evaluate(() => {
+      const w = window as unknown as { __preps: number };
+      w.__preps = 0;
+      document.addEventListener('astro:before-preparation', () => w.__preps++);
+      document.body.dataset.sameBody = '1';
+    });
+    await sets.first().click();
+    await expect(page).toHaveURL(/set=/);
+
+    // `history.back()` rather than `page.goBack()`: an in-place move fires no
+    // `load`, which is what goBack waits for.
+    await page.evaluate(() => history.back());
+    await expect(page).toHaveURL(/\/listening$/);
+    await page.evaluate(() => history.forward());
+    await expect(page).toHaveURL(/set=/);
+    await page.waitForTimeout(500); // a router navigation would have begun by now
+
+    expect(await page.evaluate(() => (window as unknown as { __preps: number }).__preps)).toBe(0);
+    await expect(page.locator('body')).toHaveAttribute('data-same-body', '1');
+  });
 });
