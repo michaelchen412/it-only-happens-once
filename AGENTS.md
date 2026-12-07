@@ -7,6 +7,9 @@ costs more than it protects. *(Set 2026-08-04, after a groundwork PR left local
 
 - ⚠ **Pushing `main` is a production deploy** to Vercel. Assume anything you
   commit publishes.
+- ⚠ **`origin/main` also moves on its own**: green Dependabot PRs merge
+  themselves (`automerge` in `.github/workflows/verify.yml`; held ones wait
+  for a look). Fetch before you build on `main`.
 - `pull.rebase` is set to `true` locally, so Sync in VS Code replays local
   commits on top of the remote instead of failing with "divergent branches".
 - **Stage explicitly** (`git add <path>`), never `git add -A` — Michael edits

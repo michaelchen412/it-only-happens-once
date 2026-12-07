@@ -18,6 +18,14 @@
 # a dozen a week, and by the second week they get ignored wholesale — which is
 # worse than not knowing, because the repo then looks watched and isn't. The
 # weekly `npm audit` job already covers DETECTION; what this adds is the bump.
+#
+# ⚠ AND THE BUMP LANDS ITSELF, SINCE 2026-12-07. Twenty-eight of these PRs were
+# opened and none merged — this repo commits straight to `main`, so merging is
+# in nobody's routine. A green PR from here now merges unattended unless it is
+# on the look-first list or crosses a major; see the `automerge` job in
+# workflows/verify.yml, and `scripts/dependency-gate.ts` for the rules, which
+# read the diff rather than the group names below. The groups decide how PRs
+# are CUT, so that a held surface is never stapled to twelve that could land.
 version: 2
 
 updates:
@@ -30,7 +38,9 @@ updates:
       timezone: Etc/UTC
     # Matches the audit job's cadence in verify.yml — one morning a week where
     # the repo has something to say, rather than two.
-    open-pull-requests-limit: 3
+    # Three groups below would fill a limit of 3 every week and no major could
+    # ever open. Security PRs have their own limit and are not counted here.
+    open-pull-requests-limit: 5
     labels:
       - dependencies
     commit-message:
@@ -39,6 +49,18 @@ updates:
       prefix: 'chore(deps)'
 
     groups:
+      # ⚠ FIRST, BECAUSE A DEPENDENCY JOINS THE FIRST GROUP IT MATCHES. daisyUI
+      # owns every colour token in this repo (plan 31 · §2's check for it was
+      # "look at both themes at two widths"), and TipTap is the composer, where
+      # "compiling is not verifying" has been paid for twice. The gate holds any
+      # PR that moves them, so they get a PR of their own — the one PR a week
+      # that waits for a person — instead of holding back everything grouped
+      # with them. Until 2026-12-07 a comment below claimed exactly this while
+      # the config did not do it, and TipTap rode in `production-minor`.
+      look-first:
+        applies-to: version-updates
+        patterns: ['@tiptap/*', 'daisyui']
+        update-types: ['minor', 'patch']
       # Patch and minor only. A major is never grouped: it is a decision, and
       # plan 31 · §2 established the house rule that visual and editor-facing
       # bumps get a real look before they land.
@@ -50,6 +72,15 @@ updates:
         applies-to: version-updates
         dependency-type: development
         update-types: ['minor', 'patch']
+      # Security fixes, as soon as an advisory has one, in one PR. Needs
+      # "Dependabot security updates" on in the repository's settings — off
+      # until 2026-12-07, which is why advisories only ever arrived as a red
+      # Monday. The look-first packages are excluded so a fix for one of them
+      # comes alone and is held, rather than holding every other fix with it.
+      security:
+        applies-to: security-updates
+        patterns: ['*']
+        exclude-patterns: ['@tiptap/*', 'daisyui']
 
     ignore:
       # ⚠ TYPESCRIPT MAJORS ARE BLOCKED UPSTREAM, NOT DEFERRED BY PREFERENCE.
@@ -64,15 +95,19 @@ updates:
       - dependency-name: typescript
         update-types: ['version-update:semver-major']
 
-      # ⚠ NOT A BLOCK — a grouping exception. daisyUI owns every colour token in
-      # this repo (plan 31 · §2 moved it across eight minors and the hands item
-      # was "look at both themes at two widths"), and TipTap is the composer, a
-      # surface where "compiling is not verifying" has already been paid for
-      # twice. Both still get PRs; they just get their own, so the look they
-      # need is not attached to thirteen unrelated bumps.
+      # Majors of the look-first surfaces are a planned migration, not a bump
+      # (the minors are grouped as `look-first` above).
       - dependency-name: daisyui
         update-types: ['version-update:semver-major']
       - dependency-name: '@tiptap/*'
+        update-types: ['version-update:semver-major']
+
+      # The Node types describe the OLDEST runtime this code must run on —
+      # `engines.node` and the CI pin, both 22 — not the newest one published.
+      # `@types/node` 26 would type-check APIs Node 22 does not have. Its PR sat
+      # open from 2026-08-24, holding one of the three slots above. Raise this
+      # together with `engines.node`, never alone.
+      - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
 
       # ⚠ AN ASTRO MINOR CAN BREAK THE DEV SERVER WITH EVERY CHECK HERE GREEN.
@@ -83,8 +118,12 @@ updates:
       # pre-bundling", pages then died as `net::ERR_ABORTED`, and the e2e suite
       # read like an outage; `astro build` succeeded throughout and CI never
       # renders a page. 7.4.5 parses it (checked 2026-11-02 against a 7.3.2
-      # control), so minors are no longer ignored — but before merging a bump
-      # that moves `astro`, start the dev server, load a page, and read the log.
+      # control), so minors are no longer ignored. ⚠ Astro is NOT look-first,
+      # by decision on 2026-12-07: that break never reached production (the
+      # build was fine), while Astro's security fixes are the ones that matter
+      # most — a CRITICAL RCE fix once sat unmerged here for weeks. So Astro
+      # bumps land unattended, and if the dev server misbehaves after a pull,
+      # suspect the last `chore(deps)` that moved `astro` before anything else.
 
   # The Actions in workflows/verify.yml pin to major tags (`actions/checkout@v4`),
   # which float — so this is genuinely just the major bumps, a few times a year.

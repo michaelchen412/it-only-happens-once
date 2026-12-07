@@ -19,6 +19,8 @@
 #      is also when this stopped running on every commit — see the `audit` job,
 #      whose triggers are the calendar, a pull request, and the pushes that move
 #      `package-lock.json`.
+#   3. Dependabot pull requests that MERGE THEMSELVES when green — the
+#      `automerge` job at the bottom, which says why. Since 2026-12-07.
 #
 # ⚠ THE E2E SUITE IS DELIBERATELY NOT HERE. It needs SUPABASE_SERVICE_ROLE_KEY
 # to mint an admin session, and putting that key in GitHub Actions secrets would
@@ -172,7 +174,7 @@ jobs:
     # ⚠ `pull_request` + `schedule` IS NOT A SUFFICIENT REPLACEMENT, and the
     # history says so rather than a guess. All 9 of those dependency changes
     # arrived as DIRECT PUSHES to `main`, because CLAUDE.md mandates exactly
-    # that, and Dependabot has opened nothing here yet. Dropping `push` would
+    # that, and Dependabot had opened nothing then. Dropping `push` would
     # have deferred every dependency change actually made on this repo to the
     # following Monday. It stays — narrowed to the pushes that can move it.
     #
@@ -238,5 +240,99 @@ jobs:
       # (.vercel/output/functions/_render.func), and that a bundled dependency
       # can ship while being absent from that folder's node_modules. A red run
       # here is a prompt to redo that reachability work, not proof of exposure.
-      - run: npm audit --omit=dev
+      #
+      # ⚠ ON A PULL REQUEST, RED MEANS "THIS PR ADDED AN ADVISORY", since
+      # 2026-12-07. Until then a PR failed for advisories already on `main`, so
+      # a bump fixing nine of eleven went red for the other two and could never
+      # land — the loop that kept the Monday audit red for thirteen weeks. The
+      # base is `HEAD^1`: a `pull_request` checkout is GitHub's merge commit,
+      # whose first parent is exactly the base it was merged onto. Push and
+      # schedule still audit the tree absolutely, which is the standing report.
+      - name: npm audit --omit=dev
         if: steps.tree.outputs.run == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != 'pull_request' ]; then
+            npm audit --omit=dev
+            exit 0
+          fi
+          base="$RUNNER_TEMP/base"
+          mkdir -p "$base"
+          git show HEAD^1:package.json > "$base/package.json"
+          git show HEAD^1:package-lock.json > "$base/package-lock.json"
+          # `|| true`: `npm audit` exits non-zero whenever it finds anything,
+          # which is the normal case here. A report it could not produce is
+          # caught by the gate, which refuses JSON that is not an audit report.
+          (cd "$base" && npm audit --omit=dev --package-lock-only --json > "$RUNNER_TEMP/base.json") || true
+          npm audit --omit=dev --package-lock-only --json > "$RUNNER_TEMP/head.json" || true
+          node scripts/dependency-gate.ts audit "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json"
+
+  automerge:
+    # ── A DEPENDABOT PR LANDS ITSELF WHEN IT IS GREEN, SINCE 2026-12-07 ───────
+    #
+    # ⚠ THE PROBLEM THIS SOLVES IS NOT A CHECK, IT IS A MISSING HAND. From
+    # 2026-08-11 to 2026-12-07 Dependabot opened 28 pull requests and none was
+    # merged: CLAUDE.md commits straight to `main`, so merging PRs is in nobody's
+    # routine. Each was superseded and closed a week later, the fixes they
+    # carried never landed, and the Monday audit was red thirteen weeks running
+    # — long enough that red stopped meaning anything. Bumps happened only when a
+    # conversation about the red runs did them by hand.
+    #
+    # It merges only after `verify`, `build` (the full `npm run build` — the same
+    # command that gates Vercel's deploy, server-bundle check included) and the
+    # audit comparison have passed, and only if `scripts/dependency-gate.ts`
+    # finds the diff is versions and nothing else, no major, and nothing on the
+    # look-first list (TipTap/ProseMirror, daisyUI). A held PR stays open with a
+    # notice saying why; that PR is the one thing left for a person to do.
+    #
+    # ⚠ NOT `gh pr merge --auto`. That waits for checks only when branch
+    # protection REQUIRES them, and requiring checks on `main` would block the
+    # direct pushes CLAUDE.md is built on. `needs:` is the wait instead, and
+    # `--match-head-commit` makes the merge refuse if Dependabot pushed again
+    # after the checks ran — what merges is exactly what was tested.
+    #
+    # ⚠ THE WRITE TOKEN NEVER RUNS THE PULL REQUEST'S CODE. Dependabot runs get
+    # a read-only GITHUB_TOKEN unless `permissions:` raises it, and only this job
+    # raises it. So this job checks out the BASE (its gate script is `main`'s,
+    # not the PR's), reads the PR's two JSON files as data through `git show`,
+    # runs no `npm ci` — a bumped package's install script never sees the
+    # token — and keeps no credentials in the checkout.
+    #
+    # ⚠ A merge made with GITHUB_TOKEN triggers no further workflow, so the
+    # merge commit on `main` gets no ✓ of its own. Vercel still deploys it (its
+    # GitHub App hears every push) and still runs `npm run build` first — the
+    # braces hold. The Monday sweep audits the result.
+    needs: [verify, build, audit]
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          # Type stripping (the gate is a .ts file) is unflagged from 22.18.
+          node-version: '22.23.4'
+      - name: May this land unattended?
+        id: gate
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$HEAD_SHA"
+          node scripts/dependency-gate.ts merge "$BASE_SHA" "$HEAD_SHA"
+      - name: Merge
+        if: steps.gate.outputs.merge == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh pr merge "$PR_URL" --squash --delete-branch --match-head-commit "$HEAD_SHA"

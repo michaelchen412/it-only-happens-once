@@ -271,8 +271,24 @@ Action is additive, and it exists for the two things the gate leaves open:
   re-reported 148 times, as 148 identical failure mails. ⚠ Narrowing it to
   `pull_request` + `schedule` would have been the *wrong* fix: all 9 of those
   dependency changes arrived as direct pushes, because CLAUDE.md's rule is to commit
-  straight to `main`, and Dependabot has yet to open anything. The push trigger
+  straight to `main`, and Dependabot had yet to open anything. The push trigger
   is the one that matters here; it is the lockfile that filters it.
+
+**Dependabot pull requests merge themselves when green, since 2026-12-07.**
+The `automerge` job runs after `verify`, `build` and `audit` pass on a
+Dependabot PR, and merges it unless
+[`scripts/dependency-gate.ts`](../scripts/dependency-gate.ts) finds a reason
+not to: a file other than `package.json`/`package-lock.json`, a `package.json`
+change beyond version strings, a major, or any moved package on the
+look-first list (TipTap, ProseMirror, daisyUI — surfaces whose check is a
+person's eyes). A held PR stays open with a notice saying why. It exists
+because the alternative was tried: 28 PRs from August to December, none merged,
+since committing straight to `main` leaves merging in nobody's routine. The
+fixes never landed and the Monday audit was red thirteen weeks running. On a
+pull request the audit now fails only for advisories **the PR adds**, compared
+against its base; push and schedule still report the tree as a whole.
+⚠ **`origin/main` now moves without you** — pull (VS Code's Sync, with
+`pull.rebase`) before building on it.
 
 **The `verify` job runs `npm run verify`, not `npm run build`** — deliberately.
 The build additionally runs `check-server-bundle.mjs`, which is only meaningful

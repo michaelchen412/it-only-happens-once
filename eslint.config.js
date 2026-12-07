@@ -140,9 +140,10 @@ export default defineConfig(
   },
 
   {
-    // Scripts under `scripts/` are one-off Node tooling run by hand with the
-    // service-role key. They print, and printing is their entire interface.
-    files: ['scripts/**/*.mjs'],
+    // Scripts under `scripts/` are Node tooling — run by hand with the
+    // service-role key, or by CI (`dependency-gate.ts`, a .ts file Node runs
+    // directly). They print, and printing is their entire interface.
+    files: ['scripts/**/*.{mjs,ts}'],
     languageOptions: { globals: globals.node },
     rules: { 'no-console': 'off' },
   },
