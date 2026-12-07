@@ -304,11 +304,37 @@ function init() {
 addEventListener('scroll', onScroll, { passive: true });
 addEventListener('resize', onScroll);
 
-// Escape lifts you to the sky — unless the Reader is open (it owns Escape).
+/** Is any popover open? `:popover-open` is a SyntaxError in a browser that
+ *  predates popovers, and a throw here would cost the reader the key. */
+function popoverOpen(): boolean {
+  try {
+    return !!document.querySelector(':popover-open');
+  } catch {
+    return false;
+  }
+}
+
+/*
+  Escape lifts you to the sky — but only when nothing else on the page owns it.
+
+  ⚠ "NOTHING ELSE" IS A LIST, AND IT USED TO BE ONE ITEM: the Reader. Measured
+  in production 2026-12-07: ⌘K, then Escape, closed the search sheet AND
+  navigated home — the sheet's field claims the key with `preventDefault` but
+  this listener never asked. The same single keypress also went home from the
+  burger menu, the colophon, and every Reveal or timestamp popover. One Escape
+  undoes one thing; leaving the constellation is only ever the LAST thing.
+
+  So: a key another handler already claimed (`defaultPrevented` — the search
+  field, the burger menu), any open dialog (the Reader, search), any open
+  popover (colophon, Reveal, timestamp — still open at keydown, the browser
+  light-dismisses after), the burger menu itself in case its listener runs
+  after this one, and a key that belongs to a text field or an IME.
+*/
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || !document.getElementById('suite')) return;
-  const reader = document.getElementById('site-reader') as HTMLDialogElement | null;
-  if (reader?.open) return;
+  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || !document.getElementById('suite')) return;
+  if (document.querySelector('dialog[open]') || popoverOpen()) return;
+  if (document.getElementById('site-menu')?.classList.contains('is-open')) return;
+  if ((e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable]')) return;
   navigate('/');
 });
 

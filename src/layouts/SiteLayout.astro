@@ -666,6 +666,7 @@ const nav = [
       menu?.classList.remove('is-open');
       toggle?.setAttribute('aria-expanded', 'false');
       if (restoreFocus && wasOpen && menu?.contains(document.activeElement)) toggle?.focus();
+      return wasOpen;
     };
     document.addEventListener('click', (e) => {
       const target = e.target as Element;
@@ -703,10 +704,16 @@ const nav = [
     // No `stopPropagation` anywhere — the popover's dismissal is the browser's,
     // not ours, and we cannot order ourselves after it. Asking whether it is
     // still open is the same question asked at a moment we can actually answer.
+    //
+    // ⚠ AND WHEN IT DOES CLOSE THE PANEL, IT CLAIMS THE KEY (`preventDefault`)
+    // — the same "one Escape, one thing" rule, told to the listeners that come
+    // after it. A constellation's Escape-goes-home was the one that heard it
+    // too: one key closed the menu and left the page (2026-12-07). A key
+    // something earlier already claimed is not ours either.
     document.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (document.getElementById('site-colophon')?.matches(':popover-open')) return;
-      closeMenu(true);
+      if (closeMenu(true)) e.preventDefault();
     });
     document.addEventListener('astro:page-load', () => closeMenu()); // each page starts closed
   </script>
