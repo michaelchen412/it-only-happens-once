@@ -35,6 +35,7 @@
 // go back in, and `body()` / `wholeText()` / `page()` wherever the sheet must
 // see the whole piece rather than the chapter in the editor.
 
+import { setText } from './quiet-dom';
 import type { Editor } from '@tiptap/core';
 import { undoDepth } from '@tiptap/pm/history';
 import { TextSelection } from '@tiptap/pm/state';
@@ -234,6 +235,8 @@ export function wireWritingOutline({
   const srcList = $<HTMLUListElement>('[data-lf-sources-list]');
   const srcN = $<HTMLElement>('[data-lf-sources-n]');
   let srcDrawn = '';
+  /** What the tree's rows were last drawn from (`refresh`). */
+  let treeDrawn = '';
 
   /** Every citation, in reading order, across the chapters too. */
   function allCitations(): { key: string; pos: number; part: number }[] {
@@ -338,8 +341,19 @@ export function wireWritingOutline({
   function refresh() {
     frame = 0;
     entries = outlineAll();
-    renderOutline(tree, entries);
-    addGrips();
+    /*
+      ⚠ REBUILT ONLY WHEN THE ROWS WOULD SAY SOMETHING ELSE. This runs on every
+      keystroke, and a rebuild inserts every row — in the admin, each insertion
+      costs a restyle of the whole document (`quiet-dom.ts` has the
+      measurement). What a row shows is its text, depth, branch and chapter,
+      and whether it can be moved; typing in a paragraph changes none of them.
+    */
+    const sig = JSON.stringify([entries.map((e, k) => [e.text, e.depth, e.kids, e.part, canMove(k)])]);
+    if (sig !== treeDrawn) {
+      treeDrawn = sig;
+      renderOutline(tree, entries);
+      addGrips();
+    }
     const cited = drawSources();
     /*
       ⚠ NO HEADINGS, NO COLUMN — NOT EVEN A HINT. The lab's first build said
@@ -368,7 +382,7 @@ export function wireWritingOutline({
   function paint(animate = false) {
     applyTree(tree, entries, isOpen, current, animate);
     const parents = entries.flatMap((e, i) => (e.kids ? [i] : []));
-    allBtn.textContent = parents.length && parents.every(isOpen) ? 'Collapse all' : 'Expand all';
+    setText(allBtn, parents.length && parents.every(isOpen) ? 'Collapse all' : 'Expand all');
   }
 
   /** Top-level headings in the piece: its chapters. */
@@ -506,7 +520,7 @@ export function wireWritingOutline({
   */
   const workName = () => titleField.value.trim() || 'Untitled';
   function nameIt() {
-    startBtn.textContent = workName();
+    setText(startBtn, workName());
   }
   titleField.addEventListener('input', () => {
     nameIt();
@@ -695,8 +709,8 @@ export function wireWritingOutline({
     const [prev, next] = turn.querySelectorAll<HTMLButtonElement>('[data-lf-turn-to]');
     prev.hidden = active === 0;
     next.hidden = active >= parts.length - 1;
-    prev.querySelector('[data-lf-turn-title]')!.textContent = titleOf(parts[active - 1]);
-    next.querySelector('[data-lf-turn-title]')!.textContent = titleOf(parts[active + 1]);
+    setText(prev.querySelector('[data-lf-turn-title]')!, titleOf(parts[active - 1]));
+    setText(next.querySelector('[data-lf-turn-title]')!, titleOf(parts[active + 1]));
   }
   turn.addEventListener('click', (e) => {
     const b = (e.target as Element).closest<HTMLButtonElement>('[data-lf-turn-to]');

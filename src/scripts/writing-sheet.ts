@@ -97,6 +97,7 @@ import { wireAddMenu } from './fragment-panel';
 import { wireProofread } from './writing-proofread';
 import { wireWritingOutline, type ReaderFormat } from './writing-outline';
 import { wirePublishDialog } from './writing-publish-dialog';
+import { setText } from './quiet-dom';
 import { closeWithExit, openDialog } from './dialog-close';
 import { wireSheetDismiss } from './sheet-dismiss';
 import { onPage } from './page';
@@ -327,11 +328,10 @@ onPage((page) => {
   function restStatus() {
     setSpinner(false);
     statusText.classList.remove('text-error', 'text-warning');
-    statusText.textContent = isPublished()
-      ? 'Up to date'
-      : isNote()
-        ? 'A note — autosaves, never public'
-        : 'Autosaves as you write';
+    setText(
+      statusText,
+      isPublished() ? 'Up to date' : isNote() ? 'A note — autosaves, never public' : 'Autosaves as you write',
+    );
     updateDirtyUI(); // a published piece mid-edit has more to say than "Up to date"
   }
 
@@ -383,7 +383,7 @@ onPage((page) => {
     viewLink.href = `/blog/${slug}`;
     // The label only — writing to the anchor's own `textContent` would replace the
     // ↗ along with the word, which is the half a phone keeps.
-    viewLabel.textContent = isPublished() ? 'View' : 'Preview';
+    setText(viewLabel, isPublished() ? 'View' : 'Preview');
     viewLink.title = isPublished() ? '' : 'Opens the real public page — only you can see it until it’s published';
   }
 
@@ -408,7 +408,8 @@ onPage((page) => {
       syncMoreMenu();
       if (dirty) {
         setSpinner(false);
-        statusText.textContent = versionHeld ? `Kept as a draft version · not public yet` : 'Unsaved changes';
+        // Every keystroke passes through here: `setText`, not `textContent` (quiet-dom.ts).
+        setText(statusText, versionHeld ? `Kept as a draft version · not public yet` : 'Unsaved changes');
         statusText.classList.add('text-warning');
         return;
       }
