@@ -6,6 +6,22 @@
   (e.g. local dev before setup) the form still submits and the server skips the
   human check. The widget is (re)rendered on `astro:page-load` so it survives the
   site's view transitions.
+
+  ⚠ THE SUBMIT HANDLER IS BOUND FIRST, AND NOTHING WAITS FOR TURNSTILE TO BIND
+  IT (2026-12-07). It used to be attached only after `await loadTurnstile()` —
+  and only on `astro:page-load`, which on a cold load waits for the window
+  `load` event. A reader whose content blocker stopped challenges.cloudflare.com
+  (common) therefore had NO handler, ever: the form fell through to the
+  ClientRouter as a GET, and production answered
+  `/about?name=…&email=…&message=…` — the message wiped from the box, nothing
+  on screen saying it was not sent, and their name, address and words in the
+  URL, the history and the request logs. Now:
+    · `method="post"` — even a submit that escapes the handler can never put a
+      message in an address again;
+    · the handler is bound as soon as this script runs, and on every page-load;
+    · Turnstile's load is a STATE (loading / ready / failed), not a promise the
+      handler waits on, so a blocked script is a sentence — "the spam check
+      could not load" — with the message kept in the box.
 */
 const sitekey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? '';
 const field =
@@ -13,7 +29,7 @@ const field =
 const labelCls = 'font-sans text-xs tracking-wide text-whisper';
 ---
 
-<form id="contact-form" class="mt-6 max-w-lg space-y-4" novalidate>
+<form id="contact-form" method="post" class="mt-6 max-w-lg space-y-4" novalidate>
   <div class="grid gap-4 sm:grid-cols-2">
     <div class="space-y-1">
       <label for="cf-name" class={labelCls}>Name</label>
@@ -53,27 +69,46 @@ const labelCls = 'font-sans text-xs tracking-wide text-whisper';
     render(el: HTMLElement, opts: Record<string, unknown>): string;
     getResponse(id?: string): string | undefined;
     reset(id?: string): void;
+    remove(id: string): void;
   }
   const ts = () => (window as unknown as { turnstile?: TurnstileApi }).turnstile;
 
-  function loadTurnstile(): Promise<TurnstileApi | undefined> {
-    return new Promise((resolve) => {
-      if (ts()) return resolve(ts());
-      const src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-      let el = document.querySelector<HTMLScriptElement>('script[data-turnstile]');
-      if (!el) {
-        el = document.createElement('script');
-        el.src = src;
-        el.async = true;
-        el.defer = true;
-        el.dataset.turnstile = '';
-        document.head.appendChild(el);
-      }
-      el.addEventListener('load', () => resolve(ts()), { once: true });
+  /*
+    The script's fate, held HERE rather than on its <script> tag. ⚠ The tag does
+    not survive a client-side navigation: the router's head swap removes every
+    head element the next page does not also carry (`swapHeadElements`), so a
+    second visit to /about in the same tab would find no tag, and a `load`
+    listener on a fresh one would wait for an event that had already fired.
+    This module lives as long as the tab does.
+
+    A failure is not remembered as final: the next visit tries again, since
+    a flaky network, unlike a content blocker, deserves a second chance — and
+    a second attempt against a blocker costs one refused request.
+  */
+  type Load = 'loading' | 'ready' | 'failed';
+  let loading: Promise<Load> | null = null;
+  function loadTurnstile(): Promise<Load> {
+    if (ts()) return Promise.resolve('ready');
+    loading ??= new Promise<Load>((resolve) => {
+      const el = document.createElement('script');
+      el.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      el.async = true;
+      el.addEventListener('load', () => resolve(ts() ? 'ready' : 'failed'), { once: true });
+      el.addEventListener('error', () => resolve('failed'), { once: true });
+      document.head.appendChild(el);
+    }).then((state) => {
+      if (state === 'failed') loading = null;
+      return state;
     });
+    return loading;
   }
 
-  async function initContactForm() {
+  /** The widget follows the SITE's theme, not the OS — the site deliberately
+   *  ignores `prefers-color-scheme` (Base.astro), so `auto` put a white widget
+   *  on the dusk page for every reader whose machine is set light. */
+  const widgetTheme = () => (document.documentElement.dataset.theme === 'paper' ? 'light' : 'dark');
+
+  function initContactForm() {
     const form = document.getElementById('contact-form') as HTMLFormElement | null;
     if (!form || form.dataset.ready) return;
     form.dataset.ready = '1';
@@ -83,6 +118,7 @@ const labelCls = 'font-sans text-xs tracking-wide text-whisper';
     const turnstileEl = document.getElementById('contact-turnstile');
     const sitekey = turnstileEl?.dataset.sitekey;
     let widgetId: string | undefined;
+    let state: Load = 'ready'; // no sitekey: nothing to wait for, the server skips the check
 
     const setStatus = (msg: string, tone: 'muted' | 'ok' | 'error') => {
       statusEl.textContent = msg;
@@ -90,13 +126,50 @@ const labelCls = 'font-sans text-xs tracking-wide text-whisper';
         'font-sans text-sm ' + (tone === 'ok' ? 'text-primary' : tone === 'error' ? 'text-error' : 'text-whisper');
     };
 
+    const render = () => {
+      const api = ts();
+      if (!api || !turnstileEl || !sitekey || !turnstileEl.isConnected) return;
+      widgetId = api.render(turnstileEl, { sitekey, theme: widgetTheme() });
+    };
+
     if (sitekey && turnstileEl) {
-      const api = await loadTurnstile();
-      if (api) widgetId = api.render(turnstileEl, { sitekey, theme: 'auto' });
+      state = ts() ? 'ready' : 'loading';
+      void loadTurnstile().then((settled) => {
+        state = settled;
+        if (settled === 'ready') render();
+      });
+
+      // The theme toggle while the form is on screen: re-render in the new
+      // ink. Only on a real change — the router re-applies the same theme
+      // after every swap — and only while this form is still the page's.
+      let theme = widgetTheme();
+      const watch = new MutationObserver(() => {
+        if (!turnstileEl.isConnected) return watch.disconnect();
+        if (widgetTheme() === theme || widgetId === undefined) return;
+        theme = widgetTheme();
+        ts()?.remove(widgetId);
+        render();
+      });
+      watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+      document.addEventListener('astro:before-swap', () => watch.disconnect(), { once: true });
     }
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      // Said here rather than left to the server, whose answer to a missing
+      // token is "complete the I'm-human check" — a check this reader cannot
+      // see, because it never arrived.
+      if (state === 'loading') {
+        setStatus('One moment — the spam check is still loading.', 'muted');
+        return;
+      }
+      if (state === 'failed') {
+        setStatus(
+          'The spam check couldn’t load, so this can’t be sent yet — a content blocker may be stopping challenges.cloudflare.com. Your message is still here.',
+          'error',
+        );
+        return;
+      }
       const data = new FormData(form);
       submitBtn.disabled = true;
       setStatus('Sending…', 'muted');
@@ -131,5 +204,11 @@ const labelCls = 'font-sans text-xs tracking-wide text-whisper';
     });
   }
 
+  // Now, for the document this script arrived with — not at `astro:page-load`,
+  // which on a cold load waits for the window `load` event (fonts, the
+  // portrait), leaving the form live with no handler until then. And on every
+  // page-load after, for /about reached by a client-side navigation; the
+  // `data-ready` guard makes the second call on the first page a no-op.
+  initContactForm();
   document.addEventListener('astro:page-load', initContactForm);
 </script>
