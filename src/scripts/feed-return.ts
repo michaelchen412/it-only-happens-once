@@ -43,6 +43,7 @@
   is, where it is written, and when writing is allowed.
 */
 import { navigate } from 'astro:transitions/client';
+import { bindOnce } from './bind-once';
 
 export type FeedAnchor = { slug: string; top: number; y: number };
 export type FeedSpot = { feedPages: number; feedAnchor: FeedAnchor | null };
@@ -169,10 +170,9 @@ function wireReturnLinks() {
   }
 }
 
-/** Bind once per document. <html> survives view transitions, so the flag does. */
+/** Bind once per tab — see `bind-once.ts` for why the guard is not on <html>. */
 export function initFeedReturn() {
-  if (document.documentElement.dataset.feedReturnBound) return;
-  document.documentElement.dataset.feedReturnBound = '1';
+  if (!bindOnce('feed-return')) return;
 
   document.addEventListener('astro:before-preparation', (e) => {
     const s = shared();

@@ -23,6 +23,7 @@
 //     permalink goes there, and the browser lands on the mark's id). In the
 //     sheet the page arrives as a new article, and the mark is found and
 //     shown once it is in.
+import { bindOnce } from './bind-once';
 import { initReveal } from './reveal';
 
 /** Show mark `n` of `article`: scrolled to the middle of the view, its button focused, briefly lit. */
@@ -38,12 +39,10 @@ function showMark(article: ParentNode, n: string): boolean {
   return true;
 }
 
-/** Idempotent: the flag lives on <html>, which survives view transitions. */
+/** Idempotent per tab — see `bind-once.ts` for why the guard is not on <html>. */
 export function initReadingNotes(): void {
   initReveal();
-  const root = document.documentElement;
-  if (root.dataset.lfnBound) return;
-  root.dataset.lfnBound = '1';
+  if (!bindOnce('reading-notes')) return;
 
   /** A mark to show once the sheet's next page is in (a number on the Notes page, pressed in the sheet). */
   let pending: string | null = null;
@@ -70,11 +69,12 @@ export function initReadingNotes(): void {
   );
 
   // The sheet's next page, arrived: show the mark the reader asked for.
+  // <html>, not <body>: a navigation replaces the body (see reveal.ts).
   new MutationObserver(() => {
     if (!pending) return;
     const inner = document.querySelector('#site-reader .reader-inner');
     const article = inner?.querySelector('article');
     if (article && showMark(article, pending)) pending = null;
-  }).observe(document.body, { childList: true, subtree: true });
+  }).observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener('astro:page-load', () => (pending = null));
 }

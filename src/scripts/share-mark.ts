@@ -9,23 +9,26 @@
 // the right shape; it just needs something to guarantee the delegation is
 // installed. Measured in production 2026-08-21: a fetched essay's share mark
 // was a live-looking button that did nothing at all.
+import { bindOnce } from './bind-once';
 
-/** Idempotent: the flag lives on <html>, which survives view transitions, so a
- *  second copy of this code cannot double-fire a share. */
+/** Idempotent per tab, so a second copy of this code cannot double-fire a
+ *  share — see `bind-once.ts` for why the guard is not on <html>. */
 export function initShareMark() {
-  if (document.documentElement.dataset.shareBound) return;
-  document.documentElement.dataset.shareBound = '1';
+  if (!bindOnce('share-mark')) return;
 
   let said: HTMLElement | null = null;
   let timer = 0;
   const say = (msg: string) => {
+    // ⚠ RE-HOMED, NOT JUST CREATED ONCE: a client-side navigation replaces
+    // <body>, and the toast went with the old one — "Link copied" was being
+    // written into a detached node on every page after the first.
     if (!said) {
       said = document.createElement('div');
       said.className = 'share-said';
       said.setAttribute('role', 'status');
       said.setAttribute('aria-live', 'polite');
-      document.body.append(said);
     }
+    if (!said.isConnected) document.body.append(said);
     said.textContent = msg;
     said.setAttribute('data-on', '');
     clearTimeout(timer);

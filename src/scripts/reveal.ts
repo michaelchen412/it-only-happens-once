@@ -19,11 +19,11 @@
 //
 // Exported as an init so the surfaces that can materialise this markup import
 // it deliberately (see Reader.astro) instead of hoping for a script tag.
+import { bindOnce } from './bind-once';
 
-/** Idempotent: the flag lives on <html>, which survives view transitions. */
+/** Idempotent per tab — see `bind-once.ts` for why the guard is not on <html>. */
 export function initReveal() {
-  if (document.documentElement.dataset.rvBound) return;
-  document.documentElement.dataset.rvBound = '1';
+  if (!bindOnce('reveal')) return;
 
   // One observer for every instance on the page, so this pairs by walking the
   // DOM rather than by id.
@@ -224,6 +224,14 @@ export function initReveal() {
   // Content that arrives after parse: the Reader's clone or fetched article, and
   // a view-transition swap. Cheap — `pair` returns on its first line for
   // anything already live, and the observer only fires on real DOM insertions.
+  //
+  // ⚠ OBSERVE <html>, NEVER <body>. The ClientRouter REPLACES the body element
+  // on every navigation (`oldBody.replaceWith(newBody)`), so an observer bound
+  // to `document.body` was left watching a detached tree after the first
+  // client-side navigation — and from then on nothing the Reader cloned or
+  // fetched was paired. Measured in production 2026-12-07: `/blog` loaded
+  // directly paired 2 of 2 Reveals in an opened essay; `/blog` reached by
+  // clicking from /about paired 0 of 2. <html> is the one element a swap keeps.
   new MutationObserver((records) => {
     for (const r of records) {
       for (const node of r.addedNodes) {
@@ -232,6 +240,6 @@ export function initReveal() {
         pairAll(node);
       }
     }
-  }).observe(document.body, { childList: true, subtree: true });
+  }).observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener('astro:page-load', () => pairAll(document));
 }
