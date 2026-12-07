@@ -329,3 +329,61 @@ test('a second Escape during the slide still tears everything down', async ({ pa
   expect(after.padded, 'the scrollbar compensation outlived the lock that needed it').toBe('');
   expect(after.hash).toBe('');
 });
+
+/*
+  ⚠ A FETCH THE READER HAS MOVED ON FROM MUST NOT FILL THE SHEET — OR SEND
+  THEM ANYWHERE (2026-12-07). The fill guard used to be bumped by fetches
+  alone. Measured in production with a related row's fetch held back: open an
+  essay, tap a related piece the page has no template for, Escape, open
+  another card — and when the held fetch answered, the sheet said B and showed
+  the related piece. If the held fetch FAILED instead, the reader, sheet long
+  closed, was sent to the related piece's permalink.
+*/
+test.describe('a superseded fetch', () => {
+  async function setUp(page: Page, fail: boolean) {
+    await page.goto('/blog');
+    const pick = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll<HTMLTemplateElement>('template[data-reader-content]')];
+      for (const t of cards) {
+        const r = [...t.content.querySelectorAll<HTMLElement>('[data-read]')]
+          .map((e) => e.dataset.read)
+          .find((s) => s && !document.querySelector(`template[data-reader-content="${CSS.escape(s)}"]`));
+        const other = cards.find((c) => c !== t)?.dataset.readerContent;
+        if (r && other) return { a: t.dataset.readerContent!, r, other };
+      }
+      return null;
+    });
+    test.skip(!pick, 'no card on the feed links to a piece it has no template for');
+    const { a, r, other } = pick!;
+    await page.route(new RegExp(`/blog/${r}(\\?|$)`), async (route) => {
+      await new Promise((res) => setTimeout(res, 2000));
+      if (fail) await route.abort();
+      else await route.continue();
+    });
+    await page.locator(`#feed-list [data-read="${a}"]`).first().click();
+    await expect(page.locator(READER)).toHaveJSProperty('open', true);
+    // The related row lives in a closed popover; the Reader's listener takes the click regardless.
+    await page.evaluate((s) => document.querySelector<HTMLElement>(`${'#site-reader'} [data-read="${s}"]`)!.click(), r);
+    await expect(page).toHaveURL(new RegExp(`#read=${r}$`));
+    await page.keyboard.press('Escape');
+    await expect(page.locator(READER)).toHaveJSProperty('open', false);
+    return { r, other };
+  }
+
+  test('does not land on the piece opened after it', async ({ page }) => {
+    const { other } = await setUp(page, false);
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.locator(`#feed-list [data-read="${other}"]`).first().click();
+    const want = (await page
+      .locator(`template[data-reader-content="${other}"]`)
+      .evaluate((t: HTMLTemplateElement) => t.content.querySelector('h1')?.textContent?.trim()))!;
+    await page.waitForTimeout(2600); // past the held fetch
+    await expect(page.locator(`${READER} .reader-inner h1`).first()).toHaveText(want);
+  });
+
+  test('that fails does not send a reader who closed the sheet to its permalink', async ({ page }) => {
+    await setUp(page, true);
+    await page.waitForTimeout(2600); // past the held, failing fetch
+    await expect(page).toHaveURL(/\/blog$/);
+  });
+});

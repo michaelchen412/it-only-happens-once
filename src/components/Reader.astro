@@ -302,6 +302,18 @@ const { returnLabel, room, contents = true } = Astro.props;
     if (!d || !inner) return false;
     if (d.open && d.dataset.readerSlug === slug) return true; // already showing it
 
+    /*
+      ⚠ EVERY FILL TAKES A NUMBER, NOT ONLY A FETCH (2026-12-07). The guard
+      below used to be bumped by fetches alone, so a fetch still in flight
+      could land on top of anything filled after it: open A, tap a related
+      row (fetching), Escape, open card B from its template — and when the
+      first fetch answered it replaced B, under a URL that still said B. A
+      template fill and a close (below) take a number too, so the only fetch
+      that may fill the sheet is the latest thing anyone asked it to show.
+    */
+    const seq = ++fillSeq;
+    inner.removeAttribute('aria-busy');
+
     const tpl = templateFor(slug);
     if (tpl) {
       inner.replaceChildren(tpl.content.cloneNode(true));
@@ -310,17 +322,36 @@ const { returnLabel, room, contents = true } = Astro.props;
       return true;
     }
 
-    const seq = ++fillSeq;
-    const waiting = document.createElement('p');
-    waiting.className = 'text-whisper py-16 text-center font-serif italic';
-    waiting.textContent = 'Opening…';
-    inner.replaceChildren(waiting);
-    show(d, slug);
+    /*
+      ⚠ A TURN KEEPS THE PAGE IT IS LEAVING UNTIL THE NEXT ONE ARRIVES. When
+      the sheet already shows a piece — a book's Next, a contents row, a
+      related row — swapping in "Opening…" first emptied it of its article,
+      and everything that reads the article took that literally: the contents
+      found no headings and folded the rail shut (the sheet's width animating
+      in, then out again when the page landed) and the find box was cleared.
+      So the old page stays, marked busy, and is replaced in one step. A first
+      open has nothing to keep and still says "Opening…": the slide-in is the
+      acknowledgement there.
+    */
+    const turning = d.open && !d.dataset.closing && !!inner.querySelector('article');
+    if (turning) {
+      inner.setAttribute('aria-busy', 'true');
+    } else {
+      const waiting = document.createElement('p');
+      waiting.className = 'text-whisper py-16 text-center font-serif italic';
+      waiting.textContent = 'Opening…';
+      inner.replaceChildren(waiting);
+      show(d, slug);
+    }
 
     const article = await fetchArticle(slug);
-    if (seq !== fillSeq) return true; // a newer open already claimed the sheet
+    // Superseded — a newer fill, a close, or a navigation that replaced the
+    // sheet itself. Whatever happened since owns the sheet now.
+    if (seq !== fillSeq || !d.isConnected) return true;
+    inner.removeAttribute('aria-busy');
     if (!article) return false; // caller sends them to the permalink
     inner.replaceChildren(article);
+    if (turning) show(d, slug);
     renderTimestamps(inner);
     const scroll = d.querySelector('.reader-scroll');
     if (scroll) scroll.scrollTop = 0;
@@ -328,6 +359,7 @@ const { returnLabel, room, contents = true } = Astro.props;
   }
 
   function close() {
+    fillSeq++; // a fetch still in flight must not refill a sheet asked to close (see `open`)
     const d = reader();
     // Nothing to release on the way out any more: the lock is keyed on the
     // dialog and dropped by the shared `close` listener, so a reader that is
@@ -351,7 +383,10 @@ const { returnLabel, room, contents = true } = Astro.props;
   async function sync() {
     const slug = readSlug();
     if (!slug) return close();
-    if (!(await open(slug))) {
+    // ⚠ ONLY IF THE ADDRESS STILL NAMES IT. A failed fetch that answers late
+    // — after the reader closed the sheet, or opened something else — used to
+    // throw them out to this permalink from wherever they had got to.
+    if (!(await open(slug)) && readSlug() === slug) {
       // No template on this page AND the permalink would not answer — a deleted
       // post, or a bad hash. Send them to the canonical URL, which will say so
       // properly rather than leaving an empty sheet open.

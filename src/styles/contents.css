@@ -288,6 +288,18 @@
   /* The landing wash is positioned against these. */
   position: relative;
 }
+/* A turn in the sheet: the page being left stays until the next one lands
+   (Reader.astro · `open`). Dimmed only after a beat, so a quick turn — the
+   usual case — never flickers; reduced motion still dims, without the fade. */
+#site-reader .reader-inner[aria-busy='true'] {
+  opacity: 0.55;
+  transition: opacity 0.2s ease 0.15s;
+}
+@media (prefers-reduced-motion: reduce) {
+  #site-reader .reader-inner[aria-busy='true'] {
+    transition: none;
+  }
+}
 
 /* ── In the reader sheet ───────────────────────────────────────────────────
    The rail widens the sheet rather than squeezing its text, the way Wide
