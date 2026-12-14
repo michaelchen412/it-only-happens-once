@@ -90,6 +90,12 @@
     "path-to-regexp": "6.3.0",
     "@mapbox/node-pre-gyp": {
       "tar": "^8.1.4"
+    },
+    "@astrojs/astro2tsx": {
+      "@napi-rs/wasm-runtime": {
+        "@emnapi/core": "2.0.0-beta.3",
+        "@emnapi/runtime": "2.0.0-beta.3"
+      }
     }
   }
 }

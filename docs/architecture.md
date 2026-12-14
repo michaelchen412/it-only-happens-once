@@ -262,6 +262,15 @@ Action is additive, and it exists for the two things the gate leaves open:
   binaries; the `tar.extract`/`tar.create` calls live in its `install` and
   `package` commands, which a build never runs, and tar 8 still exports both.
   **Drop the override once node-pre-gyp's own range admits tar 8.**
+- **⚠ `overrides` also pins `@emnapi/core` and `@emnapi/runtime` to one version
+  for `@astrojs/astro2tsx`'s copy of `@napi-rs/wasm-runtime`.** The runtime
+  takes the two as independent peers but only works with a matched pair, and
+  npm resolves a hoisted package's peers from wherever it landed. On 2026-12-14
+  the Astro 7.5 bump split them (core 2.0-beta, runtime 1.11), the WASM module
+  loaded with no exports, and `astro check` died as "convertToTsx is not a
+  function". [`wasm-runtime-pairs.test.ts`](../src/tests/wasm-runtime-pairs.test.ts)
+  checks every runtime in the lockfile and names the split if it recurs. **When
+  `astro2tsx` moves to a new `@emnapi`, move the pinned version with it.**
 - **⚠ Deliberately not on every commit, since 2026-08-19** — and until then it
   was, because this section said "scheduled" while the YAML gated nothing. That
   mismatch is what hid the cost. `npm audit` reads `package-lock.json`: it

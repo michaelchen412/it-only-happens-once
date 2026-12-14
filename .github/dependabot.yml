@@ -49,14 +49,20 @@ updates:
       prefix: 'chore(deps)'
 
     groups:
-      # ⚠ FIRST, BECAUSE A DEPENDENCY JOINS THE FIRST GROUP IT MATCHES. daisyUI
-      # owns every colour token in this repo (plan 31 · §2's check for it was
-      # "look at both themes at two widths"), and TipTap is the composer, where
-      # "compiling is not verifying" has been paid for twice. The gate holds any
-      # PR that moves them, so they get a PR of their own — the one PR a week
-      # that waits for a person — instead of holding back everything grouped
-      # with them. Until 2026-12-07 a comment below claimed exactly this while
-      # the config did not do it, and TipTap rode in `production-minor`.
+      # daisyUI owns every colour token in this repo (plan 31 · §2's check for
+      # it was "look at both themes at two widths"), and TipTap is the
+      # composer, where "compiling is not verifying" has been paid for twice.
+      # The gate holds any PR that moves them, so they get a PR of their own —
+      # the one PR a week that waits for a person — instead of holding back
+      # everything grouped with them.
+      #
+      # ⚠ THE `exclude-patterns` BELOW ARE WHAT MAKE THAT TRUE, NOT THIS
+      # GROUP'S POSITION. GitHub's docs say a dependency joins the first group
+      # it matches; Dependabot's code instead ranks the matching groups by a
+      # specificity score, where a group with no `patterns` scores 500 and a
+      # wildcard like `@tiptap/*` under 100. So on 2026-12-14 every TipTap
+      # package went to `production-minor` with this group listed first, and
+      # held all fourteen bumps. An exclusion is checked before any scoring.
       look-first:
         applies-to: version-updates
         patterns: ['@tiptap/*', 'daisyui']
@@ -68,10 +74,12 @@ updates:
         applies-to: version-updates
         dependency-type: production
         update-types: ['minor', 'patch']
+        exclude-patterns: ['@tiptap/*', 'daisyui']
       development-minor:
         applies-to: version-updates
         dependency-type: development
         update-types: ['minor', 'patch']
+        exclude-patterns: ['@tiptap/*', 'daisyui']
       # Security fixes, as soon as an advisory has one, in one PR. Needs
       # "Dependabot security updates" on in the repository's settings — off
       # until 2026-12-07, which is why advisories only ever arrived as a red
