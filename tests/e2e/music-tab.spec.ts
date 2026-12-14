@@ -148,6 +148,51 @@ test.describe('the Music tab', () => {
     expect(seen()).not.toContain('fragments.saveWriting');
   });
 
+  /*
+    ⚠ A SAME-LINK WRITE IS NOT HARMLESS. `fragments_set_updated_at` leaves the
+    sheet's concurrency token alone only when the music CHANGES; writing the
+    link already there bumps it, and the next autosave answers CONFLICT and
+    files a "conflict copy" (2026-12-14, a Spotify link on a draft). The server
+    refuses such a write too (`setNonEdit`) — these pin that the tab never
+    sends one.
+  */
+  test('leaving the field while a paste is still saving sends the link once', async ({ page }) => {
+    const { setCalls } = await openSheet(page, null);
+    // Hold every answer until released, so the second commit lands while the
+    // first is in flight — the window the double write came through.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    await page.route('**/_actions/music.set**', async (route) => {
+      await held;
+      await route.fallback(); // on to the stub, which records the call
+    });
+    await page.getByRole('tab', { name: /Music/ }).click();
+
+    await field(page).fill(`${TRACK}?si=715df3742f3a4825`);
+    await field(page).dispatchEvent('paste');
+    await expect(page.locator('#ws-music-status')).toHaveText('Saving…');
+    // What clicking anywhere else does next: the field commits on `change`.
+    await field(page).dispatchEvent('change');
+    release();
+
+    await expect(page.locator('#ws-music-status')).toHaveText('Saved.');
+    await expect(field(page)).toHaveValue(TRACK);
+    expect(setCalls).toEqual([`${TRACK}?si=715df3742f3a4825`]);
+  });
+
+  test('the link already there, shared with a new token, sends nothing', async ({ page }) => {
+    const { seen } = await openSheet(page, { url: TRACK, embed: embed('track') });
+    await page.getByRole('tab', { name: /Music/ }).click();
+
+    await field(page).fill(`${TRACK}?si=0000aaaa1111bbbb`);
+    await field(page).dispatchEvent('paste');
+
+    // Back to the stored form, so the field never shows a token that wasn't saved.
+    await expect(field(page)).toHaveValue(TRACK);
+    await expect(player(page)).toHaveAttribute('src', 'about:blank#track');
+    expect(seen()).not.toContain('music.set');
+  });
+
   test('a never-saved piece says to save first, instead of a field that does nothing', async ({ page }) => {
     const { constellationId } = fixtures();
     test.skip(!constellationId, 'no constellation to reach the composer from');

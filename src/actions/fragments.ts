@@ -922,6 +922,53 @@ function embedOf(url: string) {
 }
 
 /**
+ * Write one of the columns that are NOT AN EDIT of the piece — `music_url`,
+ * `reader_format` — to a writing, and only if it actually changes.
+ *
+ * ⚠ "ONLY IF IT CHANGES" IS THE WHOLE POINT, NOT AN OPTIMISATION. The
+ * `fragments_set_updated_at` trigger leaves `updated_at` (the writing sheet's
+ * concurrency token) alone only when one of these columns CHANGED and nothing
+ * else did. A write of the value already there changes nothing, so the trigger
+ * bumps the token like any other no-op update — and the sheet's next autosave
+ * answers CONFLICT and files a "conflict copy" of a piece nobody else touched.
+ * Seen live 2026-12-14: a Spotify link pasted onto a draft went to the server
+ * twice (the paste, then the field's `change` as focus left it, while the first
+ * was still in flight); the second write was a same-value one.
+ *
+ * ⚠ IN THE UPDATE'S WHERE, NOT A READ FIRST. Read-then-write loses exactly that
+ * race: both requests read the old value, both write. As one statement the
+ * second waits on the first's row lock, re-checks `isdistinct` against the
+ * committed row, and matches nothing. The alternative that lost was widening the
+ * trigger to skip same-value writes too — it would also stop a no-op SAVE from
+ * bumping the token, a change to what `updated_at` means for every writer, made
+ * in production, to fix two callers.
+ *
+ * Zero rows is "already so" or "no such piece"; a second read tells them apart.
+ */
+async function setNonEdit(
+  sb: DB,
+  id: string,
+  patch: { music_url: string | null } | { reader_format: 'whole' | 'chapters' },
+): Promise<void> {
+  const [[column, value]] = Object.entries(patch) as [[string, string | null]];
+  let q = sb.from('fragments').update(patch).eq('id', id).eq('type', 'writing');
+  // `isdistinct` treats NULL as a value, as the trigger's `is distinct from`
+  // does; `neq` would never match a row whose column is NULL.
+  q = value === null ? q.not(column, 'is', null) : q.filter(column, 'isdistinct', value);
+  const { data, error } = await q.select('id').maybeSingle();
+  if (error) throw fail(error.message);
+  if (data) return;
+  const { data: row, error: readError } = await sb
+    .from('fragments')
+    .select('id')
+    .eq('id', id)
+    .eq('type', 'writing')
+    .maybeSingle();
+  if (readError) throw fail(readError.message);
+  if (!row) throw fail('That piece no longer exists.', 'NOT_FOUND');
+}
+
+/**
  * An essay's music — ONE LINK on the row (ADR 0044). There is no song to make,
  * search or name: a Spotify track, album or playlist, or a YouTube video is
  * pasted onto the piece and plays above it.
@@ -960,18 +1007,12 @@ export const music = {
         }
         stored = musicRefUrl(ref);
       }
-      // `.eq('type', 'writing')`: music plays above an essay, and the
+      // Writing only: music plays above an essay, and the
       // `fragments_music_url_is_writing` constraint says so too. RLS is still
       // the boundary — a non-admin's update matches zero rows regardless.
-      const { data, error } = await ctx.locals.supabase
-        .from('fragments')
-        .update({ music_url: stored })
-        .eq('id', fragment_id)
-        .eq('type', 'writing')
-        .select('id')
-        .maybeSingle();
-      if (error) throw fail(error.message);
-      if (!data) throw fail('That piece no longer exists.', 'NOT_FOUND');
+      // ⚠ Through `setNonEdit`, never a bare update: a same-link write moves
+      // the sheet's concurrency token (see there).
+      await setNonEdit(ctx.locals.supabase, fragment_id, { music_url: stored });
       return { url: stored, embed: stored ? embedOf(stored) : null };
     },
   }),
@@ -999,16 +1040,10 @@ export const readerFormat = {
     input: z.object({ fragment_id: z.uuid(), format: z.enum(['whole', 'chapters']) }),
     handler: async ({ fragment_id, format }, ctx) => {
       requireAdmin(ctx);
-      // `.eq('type', 'writing')`, as `fragments_reader_format_is_writing` says.
-      const { data, error } = await ctx.locals.supabase
-        .from('fragments')
-        .update({ reader_format: format })
-        .eq('id', fragment_id)
-        .eq('type', 'writing')
-        .select('id')
-        .maybeSingle();
-      if (error) throw fail(error.message);
-      if (!data) throw fail('That piece no longer exists.', 'NOT_FOUND');
+      // Writing only, as `fragments_reader_format_is_writing` says — and only
+      // if it changes, or pressing the side already chosen would move the
+      // sheet's concurrency token (`setNonEdit`).
+      await setNonEdit(ctx.locals.supabase, fragment_id, { reader_format: format });
       return { format };
     },
   }),

@@ -20,7 +20,7 @@
 // trip — and still not own a second copy of the rules. `music.set` re-parses
 // and is the authority; this is only the early answer.
 import { actions } from 'astro:actions';
-import { parseMusicRef } from '../lib/media';
+import { musicRefUrl, parseMusicRef } from '../lib/media';
 import { callAction, formatActionError } from './action-error';
 
 export interface MusicEmbed {
@@ -77,6 +77,12 @@ export function wireMusicPanel({ root, markEl, onWritten }: Options): MusicPanel
   let current: PieceMusic | null = null;
   /** Writes are async; only the newest one may paint. */
   let seq = 0;
+  /**
+   * The canonical link the newest write is sending ('' = clearing), until it
+   * answers. The field commits on paste AND on `change`, so leaving it right
+   * after a paste sends the same link again before the first has answered.
+   */
+  let pending: string | null = null;
 
   const showError = (msg: string) => {
     errorEl.textContent = msg;
@@ -134,20 +140,35 @@ export function wireMusicPanel({ root, markEl, onWritten }: Options): MusicPanel
   async function commit(raw: string) {
     if (!fragmentId) return;
     const pasted = raw.trim();
-    if (pasted === (current?.url ?? '')) return; // nothing changed
-    clearError();
-    if (pasted && !parseMusicRef(pasted)) {
+    const ref = pasted ? parseMusicRef(pasted) : null;
+    if (pasted && !ref) {
       // In the error line, and the field keeps what you pasted so you can see
       // what was refused. Nothing was saved, so nothing needs rolling back.
+      clearError();
       statusEl.textContent = '';
       return showError('That link can’t play here — paste a Spotify track, album or playlist, or a YouTube video.');
     }
+    // ⚠ COMPARED IN CANONICAL FORM, against what is SAVED OR BEING SAVED.
+    // The same track shared twice carries two different `?si=` tokens, and a
+    // paste followed by leaving the field commits twice; either way it is the
+    // link already there, and nothing goes to the server. The server refuses
+    // to rewrite an unchanged link too (`setNonEdit`) — this saves the trip.
+    const want = ref ? musicRefUrl(ref) : '';
+    if (want === (pending ?? current?.url ?? '')) {
+      // Nothing in flight: put the field back to the stored form, so it
+      // doesn't go on showing a `?si=` token that was never saved.
+      if (pending === null) render();
+      return;
+    }
+    clearError();
+    pending = want;
     const mine = ++seq;
     statusEl.textContent = pasted ? 'Saving…' : 'Removing…';
     // `callAction` rather than a bare await: a dead network THROWS, and without
     // it the field would sit on "Saving…" with the link apparently accepted.
     const { data, error } = await callAction(actions.music.set({ fragment_id: fragmentId, url: pasted || undefined }));
     if (mine !== seq) return; // a newer paste already answered
+    pending = null;
     if (error || !data) {
       statusEl.textContent = '';
       return showError(error ? formatActionError(error) : 'That didn’t save — try again.');
@@ -183,6 +204,7 @@ export function wireMusicPanel({ root, markEl, onWritten }: Options): MusicPanel
       fragmentId = id;
       current = music;
       seq++; // anything still in flight belongs to the previous piece
+      pending = null;
       clearError();
       // A piece that has never been saved has no row to write to. Say so,
       // rather than offering a field that quietly does nothing.

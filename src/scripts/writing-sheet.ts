@@ -646,22 +646,37 @@ onPage((page) => {
   // Web Locks, not IndexedDB — this is the warning half of the same hazard
   // `base_updated_at` catches at save time, and it stays post-ADR-0010. It spans
   // tabs in one browser only; across devices, the concurrency token is the guard.
-  let editLockRelease: (() => void) | null = null;
+  //
+  // ⚠ REOPENING THE PIECE THIS TAB ALREADY HOLDS KEEPS THE LOCK. It used to
+  // release and re-request, and that raced itself: resolving the held promise
+  // only queues the release, while the `ifAvailable` request was queued first
+  // and found the lock still held — by this tab. So every in-place reload
+  // ("Keep both" after a conflict, promoting a version) said "Also open in
+  // another tab" with no other tab open. Seen 2026-12-14. Awaiting the release
+  // before re-requesting was the alternative that lost: a window with no lock
+  // at all, for a piece this tab never stopped editing.
+  let editLock: { id: string; release: (() => void) | null } | null = null;
   function releaseEditLock() {
-    editLockRelease?.();
-    editLockRelease = null;
+    editLock?.release?.();
+    editLock = null;
   }
   function acquireEditLock(id: string) {
+    if (editLock?.id === id) return; // held (or being granted) here already
     releaseEditLock();
     if (!navigator.locks) return; // pre-15.4 Safari: CAS still prevents silent loss
+    const mine: { id: string; release: (() => void) | null } = { id, release: null };
+    editLock = mine;
     void navigator.locks.request(`ioho-frag-${id}`, { ifAvailable: true }, (grant) => {
+      if (editLock !== mine) return; // closed or moved on before the answer: let it go
       if (!grant) {
+        // Not held, so the next open of this piece asks — and warns — again.
+        editLock = null;
         setStatusNote('Also open in another tab — edits may collide');
         return;
       }
       // Hold until closed; the browser releases it if this tab dies.
       return new Promise<void>((resolve) => {
-        editLockRelease = resolve;
+        mine.release = resolve;
       });
     });
   }
