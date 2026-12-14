@@ -110,11 +110,10 @@ updates:
       - dependency-name: '@tiptap/*'
         update-types: ['version-update:semver-major']
 
-      # The Node types describe the OLDEST runtime this code must run on —
-      # `engines.node` and the CI pin, both 22 — not the newest one published.
-      # `@types/node` 26 would type-check APIs Node 22 does not have. Its PR sat
-      # open from 2026-08-24, holding one of the three slots above. Raise this
-      # together with `engines.node`, never alone.
+      # The Node types describe the runtime this code runs on — `engines.node`
+      # and the CI pin, both 24 since 2026-12-14 — not the newest published.
+      # `@types/node` 26 would type-check APIs Node 24 does not have. Raise
+      # this together with `engines.node`, never alone.
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
 

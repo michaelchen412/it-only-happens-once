@@ -9,7 +9,7 @@
 //     request land on `main` — which deploys — without a person looking?
 //
 // Runs as TypeScript with no build step (Node ≥ 22.18 strips types natively;
-// CI pins 22.23.4), so it can be imported by the unit tests as it stands.
+// CI runs `engines.node`, 24.x), so it can be imported by the unit tests as it stands.
 //
 // ⚠ WHY THIS EXISTS. Between 2026-08-11 and 2026-12-07 Dependabot opened 28
 // pull requests here and NONE were merged: this repo commits straight to
