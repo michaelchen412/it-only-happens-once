@@ -262,6 +262,16 @@ Action is additive, and it exists for the two things the gate leaves open:
   binaries; the `tar.extract`/`tar.create` calls live in its `install` and
   `package` commands, which a build never runs, and tar 8 still exports both.
   **Drop the override once node-pre-gyp's own range admits tar 8.**
+- **⚠ `overrides` takes `svgo`'s `css-what` to `^8.1.0` and `css-select` to
+  `^7.0.0`.** Astro → `svgo` 4.1.0 (its latest) asks for `css-what ^7`, and
+  every 7.x carries the advisories fixed in 8.1.0. `css-what` 8's only break is
+  ESM-only (svgo imports it as ESM), and `css-select` moves with it because 7.x
+  is the one built on `css-what` 8; svgo uses only `is`/`selectAll`/`selectOne`,
+  none of which 7.0 removed. Checked by optimizing an SVG whose `<style>`
+  selectors svgo must parse and match. The hoisted `domhandler`/`domutils`
+  family moved to the 6.x line with it, but `htmlparser2` (sanitize-html,
+  inside the server bundle) resolves the same versions it already used.
+  **Drop the override once svgo's own range admits `css-what` 8.1.**
 - **⚠ `overrides` also pins `@emnapi/core` and `@emnapi/runtime` to one version
   for `@astrojs/astro2tsx`'s copy of `@napi-rs/wasm-runtime`.** The runtime
   takes the two as independent peers but only works with a matched pair, and
